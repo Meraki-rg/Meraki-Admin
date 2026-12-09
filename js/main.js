@@ -1,8 +1,10 @@
-import { SUPABASE } from './config.js';
+import { PROPUESTA, SUPABASE } from './config.js';
 import { crc, esc } from './formato.js';
 import { icono } from './iconos.js';
 import { cambiarClave, desdeEnlace, entrar, recuperar, salir, token, usuario } from './sesion.js';
 import { ErrorApi, backendListo, comoJson, pedir } from './supabase.js';
+import { hojasOficiales } from './oficial.js';
+import { FILTROS, avisosHtml, cedulaCoincide, hojasPorGrupos, ocupacion, ordenSedes, paraGrupos, pasaFiltros, vistaGrupos } from './propuesta.js';
 import { crearXlsx } from './xlsx.js';
 
 /*
@@ -28,7 +30,8 @@ const DINERO = new Set(['Matrícula', 'Mensualidad', 'Total pagado']);
 const estado = {
   matriculas: [],
   administradoras: {},
-  filtro: { sede: '', estado: '', modalidad: '', grupo: '', q: '' },
+  filtro: { sede: '', estado: '', modalidad: '', grupo: '', q: '', nueva: '', grupal: '', salud: '', fotos: '' },
+  vista: 'lista', // o 'grupos' (solo con PROPUESTA)
   cargando: false,
   ultimaCarga: 0,
   abierta: null,
@@ -153,7 +156,9 @@ function filtradas() {
     && (!f.estado || m.estado === f.estado)
     && (!f.modalidad || m.modalidad === f.modalidad)
     && (!f.grupo || m.grupo === f.grupo)
-    && (!q || sinTildes(`${m.atleta} ${m.correo} ${m.codigo_pago} ${Object.values(m.datos ?? {}).join(' ')}`).includes(q)));
+    && (!q || sinTildes(`${m.atleta} ${m.correo} ${m.codigo_pago} ${Object.values(m.datos ?? {}).join(' ')}`).includes(q)
+      || (PROPUESTA && cedulaCoincide(m, f.q)))
+    && (!PROPUESTA || pasaFiltros(m, f)));
 }
 
 function cuenta(lista) {
@@ -180,9 +185,12 @@ function pintarPanel() {
       <section class="ad-filtros" aria-label="Filtros">
         <div class="ad-fila-filtros">
           <div class="ad-sedes" role="group" aria-label="Sede" data-sedes></div>
+          ${PROPUESTA ? `<div class="ad-sedes" role="group" aria-label="Vista" data-vistas></div>` : ''}
           <div class="ad-botones">
             <button class="btn ghost btn-chico" type="button" data-a="actualizar">${icono('cambiar')} Actualizar</button>
-            <button class="btn btn-chico" type="button" data-a="excel">${icono('descargar')} Descargar Excel</button>
+            <button class="btn ghost btn-chico" type="button" data-a="excel" title="Lo que está filtrado, con todos los datos">${icono('descargar')} Descargar Excel</button>
+            ${PROPUESTA ? `<button class="btn ghost btn-chico" type="button" data-a="excelGrupos" title="Una hoja por sede, por grupos, con lo que está filtrado">${icono('descargar')} Excel por grupos</button>` : ''}
+            <button class="btn btn-chico" type="button" data-a="excelOficial" title="Igual a la hoja «INSCRIPCION OFICIAL» de Google: todas las sedes, sin las anuladas">${icono('descargar')} Descargar Excel oficial</button>
           </div>
         </div>
         <div class="ad-fila-filtros ad-campos">
@@ -191,6 +199,7 @@ function pintarPanel() {
           <select data-filtro="grupo" aria-label="Grupo"></select>
           <select data-filtro="estado" aria-label="Estado"></select>
         </div>
+        ${PROPUESTA ? `<div class="ad-fila-filtros ad-campos ad-campos-extra">${Object.entries(FILTROS).map(([k, x]) => `<select data-filtro="${k}" aria-label="${esc(x.nombre)}"></select>`).join('')}</div>` : ''}
       </section>
       <section class="ad-lista" data-lista aria-live="polite"></section>
     </main>
@@ -216,17 +225,28 @@ function pintarDatos() {
   app.querySelector('[data-sedes]').innerHTML = [['', 'Todas'], ...distintos(estado.matriculas, 'sede', nombreSede)].map(([id, n]) => `
     <button type="button" class="ad-pill ${f.sede === id ? 'activa' : ''}" data-a="sede" data-sede="${id}" aria-pressed="${f.sede === id}">${esc(n)}</button>`).join('');
 
+  const ocup = PROPUESTA ? ocupacion(estado.matriculas) : {};
   const grupos = distintos(estado.matriculas.filter((m) => (!f.sede || m.sede === f.sede) && (!f.modalidad || m.modalidad === f.modalidad)),
-    'grupo', (m) => (f.sede ? nombreGrupo(m) : `${nombreGrupo(m)} · ${nombreSede(m)}`));
+    'grupo', (m) => `${f.sede ? nombreGrupo(m) : `${nombreGrupo(m)} · ${nombreSede(m)}`}${PROPUESTA ? ` (${ocup[m.grupo] ?? 0})` : ''}`);
   if (f.grupo && !grupos.some(([id]) => id === f.grupo)) f.grupo = '';
   app.querySelector('[data-filtro=modalidad]').innerHTML = opciones(distintos(estado.matriculas, 'modalidad', nombreModalidad), f.modalidad, 'Todas las modalidades');
   app.querySelector('[data-filtro=grupo]').innerHTML = opciones(grupos, f.grupo, 'Todos los grupos');
   app.querySelector('[data-filtro=estado]').innerHTML = opciones(Object.entries(ESTADOS).map(([k, v]) => [k, v.nombre]), f.estado, 'Todos los estados');
+  if (PROPUESTA) {
+    for (const [k, x] of Object.entries(FILTROS)) app.querySelector(`[data-filtro=${k}]`).innerHTML = opciones(x.opciones, f[k], x.todas);
+    app.querySelector('[data-vistas]').innerHTML = [['lista', 'Lista'], ['grupos', 'Por grupos']].map(([v, t]) => `
+      <button type="button" class="ad-pill ${estado.vista === v ? 'activa' : ''}" data-a="vista" data-vista="${v}" aria-pressed="${estado.vista === v}">${t}</button>`).join('');
+  }
 
   const lista = filtradas();
   const caja = app.querySelector('[data-lista]');
   if (estado.cargando && !estado.matriculas.length) {
     caja.innerHTML = `<p class="ad-vacio">Cargando matrículas…</p>`;
+    return;
+  }
+  if (PROPUESTA && estado.vista === 'grupos' && estado.matriculas.length) {
+    const sedes = f.sede ? [f.sede] : ordenSedes(estado.matriculas.map((m) => m.sede));
+    caja.innerHTML = vistaGrupos({ lista: paraGrupos(lista, f.estado), todas: estado.matriculas, sedes, nombreSede: (id) => nombreSede(estado.matriculas.find((m) => m.sede === id)), estados: ESTADOS });
     return;
   }
   if (!lista.length) {
@@ -240,7 +260,7 @@ function pintarDatos() {
       const quien = d['Mamá'] || d['Papá'] || d['Encargado(a)'] || d['Llena la matrícula'] || '';
       return `
       <button class="ad-fila ${m.estado}" type="button" data-a="abrir" data-id="${m.id}">
-        <span class="ad-atleta"><b>${esc(m.atleta)}</b><small>${fecha(m.creada_en)} · ${esc(m.codigo_pago)}</small></span>
+        <span class="ad-atleta"><b>${esc(m.atleta)}</b><small>${fecha(m.creada_en)} · ${esc(m.codigo_pago)}</small>${PROPUESTA ? avisosHtml(m) : ''}</span>
         <span class="ad-grupo"><b>${esc(nombreGrupo(m))}</b><small>${esc(nombreSede(m))} · ${esc(nombreModalidad(m))}</small></span>
         <span class="ad-contacto"><b>${esc(quien)}</b><small>${esc(m.correo)}</small></span>
         <span class="ad-total">${m.total != null ? crc(m.total) : ''}</span>
@@ -383,16 +403,35 @@ function descargarExcel() {
     nombre: nombreSede(lista.find((m) => m.sede === s)),
     filas: [encabezado, ...lista.filter((m) => m.sede === s).reverse().map(fila)], // de la más vieja a la más nueva
   }));
+  bajar(hojas, 'Matrículas Meraki', lista.length);
+}
+
+/** Excel "Por grupos" (propuesta): lo filtrado, sin anuladas salvo que se filtre por ellas. */
+function descargarGrupos() {
+  const lista = paraGrupos(filtradas(), estado.filtro.estado);
+  if (!lista.length) return aviso('No hay matrículas para descargar con estos filtros.', 'error');
+  bajar(hojasPorGrupos(lista, estado.matriculas, nombreSede, ESTADOS), 'Matrícula Meraki - Por grupos', lista.length);
+}
+
+/** Excel oficial: igual a la hoja «INSCRIPCION OFICIAL» de Google (ver oficial.js). */
+function descargarOficial() {
+  const hojas = hojasOficiales(estado.matriculas, nombreSede);
+  const n = hojas.reduce((s, h) => s + h.filas.length - 1, 0);
+  if (!n) return aviso('Todavía no hay matrículas (sin contar las anuladas).', 'error');
+  bajar(hojas, 'Matrícula Meraki - Inscripción oficial', n);
+}
+
+function bajar(hojas, nombre, n) {
   const blob = crearXlsx(hojas);
   const hoy = new Date().toLocaleDateString('en-CA', zona);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Matrículas Meraki ${hoy}.xlsx`;
+  a.download = `${nombre} ${hoy}.xlsx`;
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  aviso(`Listo: ${lista.length} matrícula${lista.length === 1 ? '' : 's'} en el Excel.`);
+  aviso(`Listo: ${n} matrícula${n === 1 ? '' : 's'} en el Excel.`);
 }
 
 // ── eventos ────────────────────────────────────────────────────────────────────────────────
@@ -444,6 +483,9 @@ const acciones = {
   },
   actualizar: cargar,
   excel: descargarExcel,
+  excelOficial: descargarOficial,
+  excelGrupos: descargarGrupos,
+  vista(b) { estado.vista = b.dataset.vista; pintarDatos(); },
   sede(b) { estado.filtro.sede = b.dataset.sede; pintarDatos(); },
   estado(b) { estado.filtro.estado = b.dataset.estado; pintarDatos(); },
   abrir(b) {
@@ -489,6 +531,10 @@ app.addEventListener('click', (e) => {
   if (b && acciones[b.dataset.a]) acciones[b.dataset.a](b);
   // tocar fuera del detalle lo cierra
   if (e.target.matches('dialog[data-detalle]')) e.target.close();
+});
+// las filas de "Por grupos" son filas de tabla: también se abren con Enter
+app.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches('tr[data-a=abrir]')) acciones.abrir(e.target);
 });
 app.addEventListener('close', (e) => {
   if (e.target.matches('[data-detalle]')) estado.abierta = null;

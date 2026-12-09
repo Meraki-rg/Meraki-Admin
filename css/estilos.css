@@ -517,3 +517,57 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; }
   .ad-detalle[open], .ad-toast { animation: none; }
   .ad-cifra, .ad-fila { transition: none; }
 }
+
+/* ── propuesta: filtros de más, avisos, "Por grupos" (js/propuesta.js; se apaga con PROPUESTA) ── */
+.ad-campos-extra { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ad-aviso {
+  display: inline-block; justify-self: start; max-width: 100%; margin: 3px 4px 0 0; padding: 2px 8px;
+  border-radius: 99px; font-size: 12px; font-weight: 700; line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top;
+}
+.ad-aviso.cumple { background: var(--lila-suave); color: var(--morado); }
+.ad-aviso.edad { background: #FFF1DE; color: #8A4B00; }
+.ad-aviso.salud { background: #FDECEC; color: #9A1B1B; }
+
+.ad-sede-grupos { display: grid; gap: 14px; }
+.ad-sede-grupos + .ad-sede-grupos { margin-top: 18px; }
+.ad-sede-grupos h2 { font-size: 22px; margin: 0; }
+.ad-sede-grupos h2 small { font: 700 14px var(--font-body); color: var(--mute); margin-left: 6px; }
+.ad-cupos { display: flex; flex-wrap: wrap; gap: 8px; }
+.ad-cupo {
+  display: grid; gap: 1px; min-width: 92px; padding: 8px 12px; border-radius: 12px;
+  background: var(--tono-suave); box-shadow: inset 4px 0 0 var(--tono); font-size: 13px;
+}
+.ad-cupo b { font-size: 13px; }
+.ad-cupo span { font: 18px/1.1 var(--font-display); color: var(--tono-texto); font-variant-numeric: tabular-nums; }
+.ad-cupo.lleno span, .ad-cuenta.lleno { color: #B71C1C; }
+
+.ad-seccion { border-radius: var(--radio-sm); background: var(--card); box-shadow: var(--sombra); overflow: hidden; }
+.ad-seccion > header {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 12px 18px;
+  background: var(--tono); color: var(--tono-tinta);
+}
+.ad-seccion > header b { font: 17px var(--font-display); }
+.ad-seccion > header span { font-size: 14px; }
+.ad-cuenta { margin-left: auto; font: 18px var(--font-display) !important; font-variant-numeric: tabular-nums; }
+.ad-tabla-caja { overflow-x: auto; }
+.ad-tabla { width: 100%; min-width: 900px; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+/* mismos anchos en todas las secciones: atleta, nacimiento, días, nueva o ya entrena, contacto, avisos, pago */
+.ad-tabla th:nth-child(1) { width: 18%; } .ad-tabla th:nth-child(2) { width: 9%; } .ad-tabla th:nth-child(3) { width: 11%; }
+.ad-tabla th:nth-child(4) { width: 13%; } .ad-tabla th:nth-child(5) { width: 14%; } .ad-tabla th:nth-child(6) { width: 21%; }
+.ad-tabla th:nth-child(7) { width: 14%; }
+.ad-tabla .ad-aviso { white-space: normal; }
+.ad-tabla th {
+  padding: 8px 12px; text-align: left; color: var(--mute); font-size: 12px; text-transform: uppercase; letter-spacing: .05em;
+  background: var(--tono-suave); vertical-align: bottom;
+}
+.ad-tabla td { padding: 9px 12px; border-top: 1px solid var(--gris-claro); vertical-align: top; }
+.ad-tabla td small { display: block; color: var(--mute); font-size: 12px; }
+.ad-tabla tbody tr { cursor: pointer; }
+.ad-tabla tbody tr:hover, .ad-tabla tbody tr:focus-visible { background: var(--tono-suave); outline: none; }
+.ad-tabla tr.anulada { opacity: .6; }
+.ad-tabla .ad-estado { white-space: nowrap; }
+
+@media (max-width: 1080px) {
+  .ad-campos-extra { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
