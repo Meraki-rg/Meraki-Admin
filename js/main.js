@@ -13,6 +13,8 @@ import { crearXlsx } from './xlsx.js';
  */
 
 const app = document.getElementById('admin');
+// descargar.html: la versión chiquita (entrar y bajar el Excel oficial, nada más)
+const SOLO_DESCARGA = app.dataset.modo === 'descarga';
 const ESTADOS = {
   pendiente: { nombre: 'Por revisar', clase: 'pendiente' },
   confirmada: { nombre: 'Pago confirmado', clase: 'confirmada' },
@@ -145,6 +147,31 @@ function pintarSinPermiso() {
     <h1>Sin permiso</h1>
     <p class="ad-sub">La cuenta ${esc(usuario()?.email ?? '')} todavía no tiene acceso a las matrículas. Pídale a la academia que la agregue.</p>
     <button class="btn ghost ad-ancho" type="button" data-a="salir">Salir</button>`);
+}
+
+// ── descargar.html: solo el botón del Excel oficial ────────────────────────────────────────
+function pintarDescarga() {
+  const yo = estado.administradoras[usuario()?.id] ?? '';
+  tarjeta(`
+    <h1>${yo ? `¡Hola, ${esc(yo.split(' ')[0])}!` : 'Matrículas'}</h1>
+    <p class="ad-sub">Descargue el Excel con todas las matrículas, igual al del formulario de Google: una hoja por sede, de la más vieja a la más nueva, sin las anuladas.</p>
+    <button class="btn ad-ancho" type="button" data-a="bajarOficial">${icono('descargar')} Descargar Excel</button>
+    <p class="ad-pista" data-cuantas></p>
+    <button class="ad-enlace" type="button" data-a="salir">Salir</button>`);
+}
+
+/** Trae las matrículas de nuevo cada vez (así el Excel siempre sale al día) y baja el oficial. */
+async function bajarOficial(b) {
+  b.disabled = true;
+  b.setAttribute('aria-busy', 'true');
+  await cargar();
+  b.disabled = false;
+  b.removeAttribute('aria-busy');
+  if (!estado.ultimaCarga) return;
+  descargarOficial();
+  const n = estado.matriculas.filter((m) => m.estado !== 'anulada').length;
+  const p = app.querySelector('[data-cuantas]');
+  if (p) p.textContent = `Última descarga: ${n} matrícula${n === 1 ? '' : 's'}, ${fechaHora(new Date().toISOString())}`;
 }
 
 // ── el panel ───────────────────────────────────────────────────────────────────────────────
@@ -380,6 +407,7 @@ async function arrancarPanel() {
     if (!usuario()) return;
     return tarjeta(`<h1>Sin conexión</h1><p class="ad-sub">${esc(e.message)}</p><button class="btn ad-ancho" type="button" data-a="reintentar">Reintentar</button>`);
   }
+  if (SOLO_DESCARGA) return pintarDescarga();
   estado.cargando = true;
   pintarPanel();
   await cargar();
@@ -484,6 +512,7 @@ const acciones = {
   actualizar: cargar,
   excel: descargarExcel,
   excelOficial: descargarOficial,
+  bajarOficial,
   excelGrupos: descargarGrupos,
   vista(b) { estado.vista = b.dataset.vista; pintarDatos(); },
   sede(b) { estado.filtro.sede = b.dataset.sede; pintarDatos(); },
@@ -506,7 +535,8 @@ const acciones = {
   },
   anular(b) {
     // sin ventanita del navegador: el botón pide que lo toquen otra vez para confirmar
-    if (b.dataset.seguro) return acciones.cambiarEstado(Object.assign(b, { dataset: { ...b.dataset, estado: 'anulada' } }));
+    // (dataset es de solo lectura: no se puede reemplazar, solo cambiar sus claves)
+    if (b.dataset.seguro) return acciones.cambiarEstado(b);
     b.dataset.seguro = '1';
     b.dataset.estado = 'anulada';
     b.textContent = '¿Seguro? Tocar otra vez para anular';
