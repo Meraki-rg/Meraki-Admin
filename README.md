@@ -3,10 +3,10 @@
 Página para que la academia vea, revise y descargue en Excel las matrículas que llegan desde la página de matrícula de las familias (repo **Matricula-Meraki**). Las dos páginas no están conectadas entre sí: las dos hablan con el mismo proyecto de Supabase, cada una con sus permisos.
 
 - **Entrar:** con el correo y la contraseña de una cuenta de la academia. Solo funcionan las cuentas anotadas en la tabla `administradoras` de Supabase (ver `supabase/LEEME.md` en Matricula-Meraki).
-- **Qué se puede hacer:** filtrar por sede, modalidad, grupo y estado; buscar; ver todo lo que llenó la familia y el comprobante del SINPE; **confirmar el pago** o **anular**; dejar una nota interna; **descargar Excel** (una hoja por sede, con lo que esté filtrado).
+- **Módulos** (`index.html`): **Inicio** con gráficos (el total repartido en por revisar / confirmadas / anuladas, matrículas por día, sedes y modalidad, cupos por grupo, cumpleaños de la semana); **Revisión** (las por revisar); **Filtrar** (las confirmadas, por sede, modalidad o grupo; desde el detalle se cambian de grupo); **Grupos ✓** (listas oficiales por grupo); **Anuladas**. Bitácora y Horarios llegan en las fases 2 y 3. El logo lleva al inicio y "Volver" a la pantalla anterior; en tablet el menú es un riel de íconos y en el cel se abre desde la barra.
 - **Excel oficial:** botón "Descargar Excel oficial", igual a la hoja «INSCRIPCION OFICIAL» del formulario de Google (mismas 20 columnas y formatos, una hoja por sede, sin anuladas). Ver `js/oficial.js`.
 - **Solo descargar** (`descargar.html`): la misma entrada (correo y contraseña, recuperar contraseña), pero después solo sale el botón del Excel oficial. Es lo acordado con la academia para empezar; el panel completo (`index.html`) sigue igual.
-- **Propuesta** (se prende o apaga con `PROPUESTA` en `js/config.js`): vista "Por grupos" en la página y en Excel (franja de color por grupo, de la más pequeña a la mayor, TOTAL), filtros de más (nueva o ya entrena, grupal, salud, fotos), cupos por grupo y avisos de cumpleaños y de edad. Ver `js/propuesta.js`.
+- **Gráficos:** SVG y HTML hechos a mano (`js/graficos.js`), sin librerías. Colores revisados para daltonismo y contraste; cada color va con su nombre escrito.
 - **Grupos:** `js/datos/grupos.js` es una copia del de Matricula-Meraki: si allá cambian los grupos o los cupos, hay que copiarlo de nuevo.
 - **Seguridad:** la llave de `js/config.js` es la publicable de Supabase (hecha para ir en la página). Lo que cada quien puede ver o cambiar lo deciden las reglas de la base de datos, no esta página.
 
@@ -17,12 +17,14 @@ Sin dependencias ni compilación: HTML, CSS y JavaScript con módulos ES. Para p
 ├── descargar.html       # solo entrar y bajar el Excel oficial
 ├── css/estilos.css      # colores, letras y botones de Meraki + la página
 ├── js/
-│   ├── main.js          # pantallas, lista, detalle, filtros
+│   ├── main.js          # entrar, menú y rutas, detalle (confirmar, anular, cambiar de grupo), Excel
+│   ├── modulos.js       # el HTML de Inicio, Revisión, Filtrar, Anuladas y Grupos ✓
+│   ├── graficos.js      # los gráficos del inicio
 │   ├── sesion.js        # entrar, salir, recuperar contraseña
 │   ├── supabase.js      # cliente chiquito (fetch)
 │   ├── xlsx.js          # arma el Excel sin librerías
 │   ├── oficial.js       # el Excel oficial (como la hoja de Google)
-│   ├── propuesta.js     # "Por grupos", filtros de más, cupos y avisos
+│   ├── propuesta.js     # "Por grupos" (Grupos ✓ y su Excel), cupos y avisos
 │   ├── datos/grupos.js  # copia de los grupos 2027 de Matricula-Meraki
 │   └── config.js        # dirección y llave publicable de Supabase
 └── assets/              # logo, favicon y letras Mont

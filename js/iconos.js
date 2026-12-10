@@ -7,6 +7,20 @@ const P = {
   correo: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7 7.5 6 7.5-6"/>',
   buscar: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   descargar: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+  izquierda: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  derecha: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  inicio: '<rect x="3.5" y="3.5" width="7" height="9" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="15.5" width="7" height="5" rx="2"/>',
+  revision: '<path d="M9 4.5H7A2.5 2.5 0 0 0 4.5 7v11A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V7A2.5 2.5 0 0 0 17 4.5h-2"/><rect x="9" y="3" width="6" height="3.5" rx="1.5"/><path d="m8.5 13 2.5 2.5 4.5-5"/>',
+  filtro: '<path d="M4 5.5h16l-6 7.5v5l-4 2v-7z"/>',
+  grupos: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2a4.5 4.5 0 0 1 5 4.3"/>',
+  anuladas: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
+  bitacora: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/>',
+  horarios: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  salir: '<path d="M14 4.5h3.5A2.5 2.5 0 0 1 20 7v10a2.5 2.5 0 0 1-2.5 2.5H14M10 16l-4-4 4-4M6 12h10"/>',
+  abajo: '<path d="m6 9 6 6 6-6"/>',
+  plegar: '<path d="M15 6l-6 6 6 6"/><path d="M5 5v14"/>',
+  mover: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
 };
 
 export const icono = (nombre, clase = '') =>

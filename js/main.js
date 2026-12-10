@@ -1,39 +1,52 @@
-import { PROPUESTA, SUPABASE } from './config.js';
+import { SUPABASE } from './config.js';
+import { DIAS, GRUPOS } from './datos/grupos.js';
 import { crc, esc } from './formato.js';
 import { icono } from './iconos.js';
+import {
+  BASES, ESTADOS, MODALIDADES, MODOS_CUMPLE, PESTANAS, codigoFiltro, filtrar, moduloGrupos, moduloInicio, moduloLista, nombreSede,
+} from './modulos.js';
+import { hojasOficiales } from './oficial.js';
+import { ocupacion } from './propuesta.js';
 import { cambiarClave, desdeEnlace, entrar, recuperar, salir, token, usuario } from './sesion.js';
 import { ErrorApi, backendListo, comoJson, pedir } from './supabase.js';
-import { hojasOficiales } from './oficial.js';
-import { FILTROS, avisosHtml, cedulaCoincide, hojasPorGrupos, ocupacion, ordenSedes, paraGrupos, pasaFiltros, vistaGrupos } from './propuesta.js';
 import { crearXlsx } from './xlsx.js';
 
 /*
- * Administración de matrículas de Meraki: entrar, ver y filtrar las matrículas,
- * revisar el comprobante, confirmar o anular, dejar una nota y descargar el Excel.
+ * Administración de matrículas de Meraki, por módulos:
+ *   #/inicio      gráficos, lo que falta revisar, cumpleaños y cupos
+ *   #/revision    las matrículas por revisar (con filtros por sede, modalidad y grupo)
+ *   #/filtrar     las confirmadas, con los mismos filtros; desde el detalle se cambian de grupo
+ *   #/grupos      las listas oficiales por grupo (Grupos ✓)
+ *   #/anuladas    las anuladas
+ *   #/bitacora, #/horarios  llegan en las fases 2 y 3
+ * descargar.html usa este mismo archivo en modo "solo descargar" (entrar y bajar el Excel oficial).
  */
 
 const app = document.getElementById('admin');
 // descargar.html: la versión chiquita (entrar y bajar el Excel oficial, nada más)
 const SOLO_DESCARGA = app.dataset.modo === 'descarga';
-const ESTADOS = {
-  pendiente: { nombre: 'Por revisar', clase: 'pendiente' },
-  confirmada: { nombre: 'Pago confirmado', clase: 'confirmada' },
-  anulada: { nombre: 'Anulada', clase: 'anulada' },
-};
 const SECCIONES = [
   ['Pago', ['Código de pago', 'Matrícula', 'Mensualidad', 'Total pagado']],
-  ['Grupo', ['Sede', 'Modalidad', 'Modalidad grupal', 'Grupo', 'Días', 'Cantidad de días', 'Horario']],
+  ['Grupo', ['Sede', 'Modalidad', 'Modalidad grupal', 'Grupo', 'Nueva o ya entrena', 'Días', 'Cantidad de días', 'Horario']],
   ['Atleta', ['Atleta', 'Fecha de nacimiento', 'Edad', 'Cédula', 'Enfermedad o condición', 'Lesiones o quebraduras']],
   ['Familia', ['Mamá', 'Teléfono mamá', 'Papá', 'Teléfono papá', 'Encargado(a)', 'Parentesco', 'Teléfono encargado(a)', 'Grupo de WhatsApp']],
   ['Quién matriculó', ['Correo', 'Llena la matrícula', 'Cédula de quien llena', 'Acepta el reglamento', 'Autoriza fotos']],
 ];
 const DINERO = new Set(['Matrícula', 'Mensualidad', 'Total pagado']);
+const FILTRO_VACIO = { sede: '', modalidad: '', grupo: '', estado: '', fotos: '', q: '' };
+const TABLET = matchMedia('(min-width: 761px) and (max-width: 1100px)');
 
 const estado = {
   matriculas: [],
   administradoras: {},
-  filtro: { sede: '', estado: '', modalidad: '', grupo: '', q: '', nueva: '', grupal: '', salud: '', fotos: '' },
-  vista: 'lista', // o 'grupos' (solo con PROPUESTA)
+  filtro: { ...FILTRO_VACIO },
+  ruta: { mod: 'inicio', tab: 'sede', params: new URLSearchParams() },
+  pasos: 0, // cuántas pantallas lleva dentro del panel (para el botón Volver)
+  animado: false, // el inicio se anima solo la primera vez
+  // lo que se escogió en el inicio: estado de la dona, escala de las líneas, día abierto, cumpleaños
+  inicio: { serie: '', escala: 'dias', dia: '', cumples: 'pronto', rango: null, menuCumples: false, animarLinea: false },
+  grupoSolo: '', // Grupos ✓: ver solo un grupo
+  cambio: false, // el filtro acaba de cambiar (las etiquetas y la lista lo marcan)
   cargando: false,
   ultimaCarga: 0,
   abierta: null,
@@ -41,21 +54,9 @@ const estado = {
 
 // ── utilidades ─────────────────────────────────────────────────────────────────────────────
 const zona = { timeZone: 'America/Costa_Rica' };
-const fecha = (iso) => new Date(iso).toLocaleDateString('es-CR', { ...zona, day: 'numeric', month: 'short', year: 'numeric' });
 const fechaHora = (iso) => new Date(iso).toLocaleString('es-CR', { ...zona, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-// los nombres de sede, modalidad y grupo vienen guardados en cada matrícula (como los vio la familia)
-const nombreSede = (m) => m.datos?.Sede || m.sede;
-const nombreModalidad = (m) => m.datos?.Modalidad || m.modalidad;
-const nombreGrupo = (m) => m.datos?.Grupo || m.grupo;
+const sinMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Las opciones [id, nombre] que aparecen en las matrículas, sin repetir y en orden alfabético. */
-function distintos(lista, campo, nombre) {
-  const vistos = new Map();
-  for (const m of lista) if (!vistos.has(m[campo])) vistos.set(m[campo], nombre(m));
-  return [...vistos].sort((a, b) => a[1].localeCompare(b[1], 'es'));
-}
-
-const sinTildes = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Cómo se ve un dato en el detalle: plata con ₡ y las fechas (AAAA-MM-DD) en palabras. */
 function valor(v, k) {
   if (DINERO.has(k) && typeof v === 'number') return crc(v);
@@ -174,130 +175,228 @@ async function bajarOficial(b) {
   if (p) p.textContent = `Última descarga: ${n} matrícula${n === 1 ? '' : 's'}, ${fechaHora(new Date().toISOString())}`;
 }
 
-// ── el panel ───────────────────────────────────────────────────────────────────────────────
-function filtradas() {
-  const f = estado.filtro;
-  const q = sinTildes(f.q.trim());
-  return estado.matriculas.filter((m) =>
-    (!f.sede || m.sede === f.sede)
-    && (!f.estado || m.estado === f.estado)
-    && (!f.modalidad || m.modalidad === f.modalidad)
-    && (!f.grupo || m.grupo === f.grupo)
-    && (!q || sinTildes(`${m.atleta} ${m.correo} ${m.codigo_pago} ${Object.values(m.datos ?? {}).join(' ')}`).includes(q)
-      || (PROPUESTA && cedulaCoincide(m, f.q)))
-    && (!PROPUESTA || pasaFiltros(m, f)));
-}
+// ── el panel: menú, barra de arriba y rutas ────────────────────────────────────────────────
+const MENU = [
+  { mod: 'inicio', texto: 'Inicio', icono: 'inicio' },
+  { mod: 'revision', texto: 'Revisión', icono: 'revision', burbuja: true, sub: true },
+  { mod: 'filtrar', texto: 'Filtrar', icono: 'filtro', sub: true },
+  { mod: 'grupos', texto: 'Grupos ✓', icono: 'grupos' },
+  { mod: 'anuladas', texto: 'Anuladas', icono: 'anuladas', sub: true },
+  { mod: 'bitacora', texto: 'Bitácora', icono: 'bitacora', pronto: true },
+  { mod: 'horarios', texto: 'Horarios', icono: 'horarios', pronto: true },
+];
+const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', bitacora: 'Bitácora', horarios: 'Horarios' };
 
-function cuenta(lista) {
-  const c = { total: lista.length, pendiente: 0, confirmada: 0, anulada: 0 };
-  for (const m of lista) c[m.estado]++;
-  return c;
-}
-
-function opciones(lista, elegido, todas) {
-  return `<option value="">${todas}</option>${lista.map(([v, t]) => `<option value="${esc(v)}" ${v === elegido ? 'selected' : ''}>${esc(t)}</option>`).join('')}`;
+/** "#/filtrar/grupo?sede=naranjo" → { mod: 'filtrar', tab: 'grupo', params }. */
+function leerRuta() {
+  const [camino, q = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const [mod, tab] = camino.split('/');
+  return {
+    mod: TITULOS[mod] ? mod : 'inicio',
+    tab: PESTANAS[tab] ? tab : 'sede',
+    params: new URLSearchParams(q),
+  };
 }
 
 function pintarPanel() {
   const yo = estado.administradoras[usuario()?.id] ?? usuario()?.email ?? '';
   app.innerHTML = `
-    <header class="ad-barra">
-      ${marca}
-      <span class="ad-titulo">Matrículas</span>
-      <span class="ad-yo">${esc(yo)}</span>
-      <button class="btn ghost btn-chico" type="button" data-a="salir">Salir</button>
-    </header>
-    <main class="ad-panel">
-      <section class="ad-resumen" data-resumen aria-label="Resumen"></section>
-      <section class="ad-filtros" aria-label="Filtros">
-        <div class="ad-fila-filtros">
-          <div class="ad-sedes" role="group" aria-label="Sede" data-sedes></div>
-          ${PROPUESTA ? `<div class="ad-sedes" role="group" aria-label="Vista" data-vistas></div>` : ''}
-          <div class="ad-botones">
-            <button class="btn ghost btn-chico" type="button" data-a="actualizar">${icono('cambiar')} Actualizar</button>
-            <button class="btn ghost btn-chico" type="button" data-a="excel" title="Lo que está filtrado, con todos los datos">${icono('descargar')} Descargar Excel</button>
-            ${PROPUESTA ? `<button class="btn ghost btn-chico" type="button" data-a="excelGrupos" title="Una hoja por sede, por grupos, con lo que está filtrado">${icono('descargar')} Excel por grupos</button>` : ''}
-            <button class="btn btn-chico" type="button" data-a="excelOficial" title="Igual a la hoja «INSCRIPCION OFICIAL» de Google: todas las sedes, sin las anuladas">${icono('descargar')} Descargar Excel oficial</button>
-          </div>
+    <div class="pn">
+      <aside class="nv" id="menu" aria-label="Menú">
+        <a class="nv-marca" href="#/inicio" aria-label="Meraki, ir al inicio">${marca}</a>
+        <nav class="nv-lista" data-menu></nav>
+        <div class="nv-pie">
+          <button class="nv-plegar" type="button" data-a="plegar" aria-controls="menu" aria-expanded="true" title="Guardar el menú">${icono('plegar')}<span>Guardar el menú</span></button>
+          <span class="nv-yo"><span class="in-avatar">${esc((yo || '?')[0].toUpperCase())}</span><span><b>${esc(yo)}</b><small>Administradora</small></span></span>
+          <button class="btn ghost btn-chico ad-ancho" type="button" data-a="salir">${icono('salir')} Salir</button>
         </div>
-        <div class="ad-fila-filtros ad-campos">
-          <label class="ad-buscar">${icono('buscar')}<input type="search" placeholder="Buscar atleta, correo, cédula o código" value="${esc(estado.filtro.q)}" data-filtro="q" aria-label="Buscar"></label>
-          <select data-filtro="modalidad" aria-label="Modalidad"></select>
-          <select data-filtro="grupo" aria-label="Grupo"></select>
-          <select data-filtro="estado" aria-label="Estado"></select>
-        </div>
-        ${PROPUESTA ? `<div class="ad-fila-filtros ad-campos ad-campos-extra">${Object.entries(FILTROS).map(([k, x]) => `<select data-filtro="${k}" aria-label="${esc(x.nombre)}"></select>`).join('')}</div>` : ''}
-      </section>
-      <section class="ad-lista" data-lista aria-live="polite"></section>
-    </main>
-    <dialog class="ad-detalle" data-detalle aria-labelledby="ad-detalle-titulo"></dialog>`;
-  pintarDatos();
+      </aside>
+      <div class="nv-velo" data-a="cerrarMenu" aria-hidden="true"></div>
+      <div class="pn-lado">
+        <header class="tb">
+          <a class="bar-volver" href="#/inicio" data-a="volver" data-volver>${icono('izquierda')}<span>Volver</span></a>
+          <a class="tb-marca" href="#/inicio" aria-label="Meraki, ir al inicio">${marca}</a>
+          <span class="tb-titulo" data-titulo></span>
+          <button class="btn ghost btn-chico tb-menu" type="button" data-a="abrirMenu" aria-controls="menu" aria-expanded="false">${icono('menu')}<span>Menú</span></button>
+        </header>
+        <main class="pn-contenido" id="contenido" tabindex="-1"></main>
+      </div>
+    </div>
+    <dialog class="ad-detalle" data-detalle aria-labelledby="ad-detalle-titulo"></dialog>
+    <dialog class="ad-mini" data-rango aria-labelledby="t-rango">
+      <form data-form="rango" novalidate>
+        <h2 id="t-rango">Cumpleaños entre dos fechas</h2>
+        <label>Desde<input type="date" name="desde" required></label>
+        <label>Hasta<input type="date" name="hasta" required></label>
+        <p class="ad-error" role="alert"></p>
+        <div class="ad-botones"><button class="btn ghost btn-chico" type="button" data-a="cerrarRango">Cancelar</button><button class="btn btn-chico" type="submit">Ver cumpleañeras</button></div>
+      </form>
+    </dialog>`;
+  aplicarPlegado();
+  pintarRuta();
 }
 
-/** Vuelve a pintar el resumen, los filtros y la lista (sin tocar el buscador, para no perder el foco). */
-function pintarDatos() {
+/** El menú: en Revisión, Filtrar y Anuladas se abre el submenú de filtros, con el código del filtro puesto (SR, Comp, N1…). */
+function pintarMenu() {
+  const pend = estado.matriculas.filter((m) => m.estado === 'pendiente').length;
+  const { mod, tab } = estado.ruta;
   const f = estado.filtro;
-  const enSede = estado.matriculas.filter((m) => !f.sede || m.sede === f.sede);
-  const c = cuenta(enSede);
-  app.querySelector('[data-resumen]').innerHTML = [
-    ['', 'Matrículas', c.total],
-    ['pendiente', 'Por revisar', c.pendiente],
-    ['confirmada', 'Pago confirmado', c.confirmada],
-    ['anulada', 'Anuladas', c.anulada],
-  ].map(([e, t, n]) => `
-    <button class="ad-cifra ${e || 'todas'} ${f.estado === e ? 'activa' : ''}" type="button" data-a="estado" data-estado="${e}" aria-pressed="${f.estado === e}">
-      <b>${n}</b><span>${t}</span>
-    </button>`).join('');
+  app.querySelector('[data-menu]').innerHTML = MENU.map((it) => {
+    const activo = it.mod === mod;
+    const pestanas = it.sub ? BASES[it.mod].pestanas : [];
+    const puestos = pestanas.filter((k) => codigoFiltro(k, f)).length;
+    return `
+      <a class="nv-item ${activo ? 'activo' : ''} ${it.pronto ? 'pronto' : ''}" href="#/${it.mod}${it.sub ? `/${pestanas.includes(tab) ? tab : 'sede'}` : ''}" ${activo ? 'aria-current="page"' : ''} title="${esc(it.texto)}">
+        ${icono(it.icono)}<span>${it.texto}</span>
+        ${it.burbuja && pend ? `<em class="nv-burbuja">${pend}</em>` : ''}${it.pronto ? '<em class="nv-pronto">pronto</em>' : ''}
+        ${it.sub && !activo && puestos ? `<em class="nv-filtros" title="${puestos} filtro${puestos === 1 ? '' : 's'} puesto${puestos === 1 ? '' : 's'}">${icono('filtro')}</em>` : ''}
+      </a>
+      ${it.sub && activo ? `<div class="nv-sub">${pestanas.map((k) => {
+        const cod = codigoFiltro(k, f);
+        return `<a class="${tab === k ? 'activo' : ''}" href="#/${it.mod}/${k}" ${tab === k ? 'aria-current="true"' : ''}>${PESTANAS[k]}${cod ? `<em class="nv-codigo">${esc(cod)}</em>` : ''}</a>`;
+      }).join('')}</div>` : ''}`;
+  }).join('');
+}
 
-  app.querySelector('[data-sedes]').innerHTML = [['', 'Todas'], ...distintos(estado.matriculas, 'sede', nombreSede)].map(([id, n]) => `
-    <button type="button" class="ad-pill ${f.sede === id ? 'activa' : ''}" data-a="sede" data-sede="${id}" aria-pressed="${f.sede === id}">${esc(n)}</button>`).join('');
+/** Menú plegado (riel de íconos): por gusto en la compu, y solito en la tablet. */
+function aplicarPlegado() {
+  const pn = app.querySelector('.pn');
+  if (!pn) return;
+  const gusto = localStorage.getItem('meraki-menu');
+  const plegado = !matchMedia('(max-width: 760px)').matches && (gusto ? gusto === 'plegado' : TABLET.matches);
+  pn.classList.toggle('plegado', plegado);
+  const b = app.querySelector('[data-a=plegar]');
+  b?.setAttribute('aria-expanded', String(!plegado));
+  b?.setAttribute('title', plegado ? 'Abrir el menú' : 'Guardar el menú');
+  b?.querySelector('span')?.replaceChildren(plegado ? 'Abrir el menú' : 'Guardar el menú');
+}
+TABLET.addEventListener('change', aplicarPlegado);
+matchMedia('(max-width: 760px)').addEventListener('change', aplicarPlegado);
 
-  const ocup = PROPUESTA ? ocupacion(estado.matriculas) : {};
-  const grupos = distintos(estado.matriculas.filter((m) => (!f.sede || m.sede === f.sede) && (!f.modalidad || m.modalidad === f.modalidad)),
-    'grupo', (m) => `${f.sede ? nombreGrupo(m) : `${nombreGrupo(m)} · ${nombreSede(m)}`}${PROPUESTA ? ` (${ocup[m.grupo] ?? 0})` : ''}`);
-  if (f.grupo && !grupos.some(([id]) => id === f.grupo)) f.grupo = '';
-  app.querySelector('[data-filtro=modalidad]').innerHTML = opciones(distintos(estado.matriculas, 'modalidad', nombreModalidad), f.modalidad, 'Todas las modalidades');
-  app.querySelector('[data-filtro=grupo]').innerHTML = opciones(grupos, f.grupo, 'Todos los grupos');
-  app.querySelector('[data-filtro=estado]').innerHTML = opciones(Object.entries(ESTADOS).map(([k, v]) => [k, v.nombre]), f.estado, 'Todos los estados');
-  if (PROPUESTA) {
-    for (const [k, x] of Object.entries(FILTROS)) app.querySelector(`[data-filtro=${k}]`).innerHTML = opciones(x.opciones, f[k], x.todas);
-    app.querySelector('[data-vistas]').innerHTML = [['lista', 'Lista'], ['grupos', 'Por grupos']].map(([v, t]) => `
-      <button type="button" class="ad-pill ${estado.vista === v ? 'activa' : ''}" data-a="vista" data-vista="${v}" aria-pressed="${estado.vista === v}">${t}</button>`).join('');
-  }
+/** Pinta el módulo de la ruta actual (y el menú y la barra). */
+function pintarRuta({ conservarFoco = false } = {}) {
+  const cont = app.querySelector('#contenido');
+  if (!cont) return;
+  const { mod, tab, params } = estado.ruta;
+  pintarMenu();
+  app.querySelector('[data-titulo]').textContent = TITULOS[mod];
+  app.querySelector('[data-volver]').hidden = mod === 'inicio';
 
-  const lista = filtradas();
-  const caja = app.querySelector('[data-lista]');
-  if (estado.cargando && !estado.matriculas.length) {
-    caja.innerHTML = `<p class="ad-vacio">Cargando matrículas…</p>`;
-    return;
+  const enfocado = conservarFoco && document.activeElement?.dataset?.filtro;
+  const cursor = enfocado ? document.activeElement.selectionStart : null;
+
+  let html;
+  if (mod === 'inicio') {
+    html = moduloInicio(estado.matriculas, { yo: estado.administradoras[usuario()?.id] ?? '', cargando: estado.cargando, administradoras: estado.administradoras, ui: estado.inicio });
+    estado.inicio.animarLinea = false;
+  } else if (BASES[mod]) {
+    html = moduloLista(estado.matriculas, mod, estado.filtro, tab, { cargando: estado.cargando, cambio: estado.cambio });
+    estado.cambio = false;
+  } else if (mod === 'grupos') {
+    html = moduloGrupos(estado.matriculas, params.get('sede'), estado.grupoSolo);
+  } else {
+    html = moduloPronto(mod);
   }
-  if (PROPUESTA && estado.vista === 'grupos' && estado.matriculas.length) {
-    const sedes = f.sede ? [f.sede] : ordenSedes(estado.matriculas.map((m) => m.sede));
-    caja.innerHTML = vistaGrupos({ lista: paraGrupos(lista, f.estado), todas: estado.matriculas, sedes, nombreSede: (id) => nombreSede(estado.matriculas.find((m) => m.sede === id)), estados: ESTADOS });
-    return;
+  const animar = mod === 'inicio' && !estado.animado && estado.matriculas.length && !sinMovimiento();
+  cont.classList.toggle('anima', Boolean(animar));
+  cont.innerHTML = html;
+  if (animar) {
+    estado.animado = true;
+    contar(cont);
   }
-  if (!lista.length) {
-    caja.innerHTML = `<p class="ad-vacio">${estado.matriculas.length ? 'Ninguna matrícula coincide con los filtros.' : 'Todavía no hay matrículas. Cuando una familia matricule, aparece aquí.'}</p>`;
-    return;
+  if (enfocado) {
+    const campo = cont.querySelector(`[data-filtro="${enfocado}"]`);
+    campo?.focus();
+    if (cursor != null) campo?.setSelectionRange?.(cursor, cursor);
   }
-  caja.innerHTML = `
-    <div class="ad-cabeza" aria-hidden="true"><span>Atleta</span><span>Grupo</span><span>Contacto</span><span>Total</span><span>Estado</span></div>
-    ${lista.map((m) => {
-      const d = m.datos ?? {};
-      const quien = d['Mamá'] || d['Papá'] || d['Encargado(a)'] || d['Llena la matrícula'] || '';
-      return `
-      <button class="ad-fila ${m.estado}" type="button" data-a="abrir" data-id="${m.id}">
-        <span class="ad-atleta"><b>${esc(m.atleta)}</b><small>${fecha(m.creada_en)} · ${esc(m.codigo_pago)}</small>${PROPUESTA ? avisosHtml(m) : ''}</span>
-        <span class="ad-grupo"><b>${esc(nombreGrupo(m))}</b><small>${esc(nombreSede(m))} · ${esc(nombreModalidad(m))}</small></span>
-        <span class="ad-contacto"><b>${esc(quien)}</b><small>${esc(m.correo)}</small></span>
-        <span class="ad-total">${m.total != null ? crc(m.total) : ''}</span>
-        <span class="ad-estado ${m.estado}">${ESTADOS[m.estado].nombre}</span>
-      </button>`;
-    }).join('')}
-    <p class="ad-pie">${lista.length} de ${estado.matriculas.length} matrículas</p>`;
+}
+
+function moduloPronto(mod) {
+  const que = {
+    bitacora: ['Bitácora', 'Va a anotar solita cada cambio: quién confirmó, anuló, movió de grupo o escribió una nota, y cuándo.', 'fase 2'],
+    horarios: ['Horarios', 'Aquí van a subir el Excel de horarios, precios y grupos (con una plantilla). La página de matrícula los va a leer de aquí, así no dependen de nadie para publicar los horarios nuevos.', 'fase 3'],
+  }[mod];
+  return `
+    <header class="md-cabeza"><div><h1>${que[0]}</h1><p>${que[1]}</p></div></header>
+    <section class="tarjeta md-pronto"><span aria-hidden="true">🛠️</span><b>Estamos construyendo este módulo</b><p>Llega en la ${que[2]}.</p>
+    <a class="btn ghost btn-chico" href="#/inicio">${icono('izquierda')} Volver al inicio</a></section>`;
+}
+
+/** Los números del inicio suben de 0 a su valor. */
+function contar(raiz) {
+  const nums = raiz.querySelectorAll('.gr-num');
+  const t0 = performance.now();
+  const dur = 1100;
+  const paso = (t) => {
+    const p = Math.min(1, (t - t0) / dur);
+    const e = 1 - (1 - p) ** 3;
+    for (const n of nums) n.textContent = Math.round(+n.dataset.hasta * e);
+    if (p < 1) requestAnimationFrame(paso);
+  };
+  for (const n of nums) n.textContent = '0';
+  requestAnimationFrame(paso);
+}
+
+function irA(hash) {
+  if (location.hash === hash) pintarRuta();
+  else location.hash = hash;
+}
+
+window.addEventListener('hashchange', () => {
+  if (!app.querySelector('#contenido')) return;
+  const antes = estado.ruta;
+  estado.ruta = leerRuta();
+  if (antes.mod !== estado.ruta.mod || antes.params.get('sede') !== estado.ruta.params.get('sede')) estado.grupoSolo = '';
+  estado.inicio.dia = '';
+  estado.inicio.menuCumples = false;
+  aplicarParams();
+  estado.pasos = estado.ruta.mod === 'inicio' ? 0 : estado.pasos + 1;
+  cerrarMenu();
+  pintarRuta();
+  if (antes.mod !== estado.ruta.mod) {
+    window.scrollTo({ top: 0 });
+    app.querySelector('#contenido')?.focus({ preventScroll: true });
+  }
+});
+
+/** Los enlaces del inicio traen el filtro en la dirección (?sede=naranjo). */
+function aplicarParams() {
+  const p = estado.ruta.params;
+  for (const k of ['sede', 'modalidad', 'grupo', 'estado', 'fotos']) if (p.has(k)) estado.filtro[k] = p.get(k);
+}
+
+function abrirMenu() {
+  app.querySelector('.pn')?.classList.add('menu-abierto');
+  app.querySelector('[data-a=abrirMenu]')?.setAttribute('aria-expanded', 'true');
+  app.querySelector('.nv-item.activo, .nv-item')?.focus();
+}
+function cerrarMenu() {
+  app.querySelector('.pn')?.classList.remove('menu-abierto');
+  app.querySelector('[data-a=abrirMenu]')?.setAttribute('aria-expanded', 'false');
 }
 
 // ── el detalle de una matrícula ──────────────────────────────────────────────────────────────
+const nombresDias = (dias) => {
+  const n = dias.map((d, i) => (i ? DIAS[d][2].toLowerCase() : DIAS[d][2]));
+  return n.length > 1 ? `${n.slice(0, -1).join(', ')} y ${n.at(-1)}` : n[0] ?? '';
+};
+const horaDelDia = (g, d) => g.tramos?.find((t) => t.dias.includes(d))?.hora ?? g.hora;
+const horarioDias = (g, dias) => dias.map((d) => `${DIAS[d][1]} ${horaDelDia(g, d)}`).join(' · ');
+
+/** Las opciones para cambiar de grupo: los grupos de la misma sede (y en los de "uno o ambos días", cada combinación). */
+function opcionesMover(m) {
+  const ocup = ocupacion(estado.matriculas);
+  return GRUPOS.filter((g) => g.sede === m.sede).flatMap((g) => {
+    const combos = g.o ? [g.dias, ...g.dias.map((d) => [d])] : [g.dias];
+    return combos.map((dias) => {
+      const valorOp = `${g.id}|${dias.join(',')}`;
+      const actual = m.grupo === g.id && (m.datos?.['Días'] ?? '') === nombresDias(dias);
+      const n = ocup[g.id] ?? 0;
+      return `<option value="${esc(valorOp)}" ${actual ? 'selected' : ''}>${esc(`${g.nombre} · ${nombresDias(dias)} · ${n}/${g.cupo}${n >= g.cupo ? ' (lleno)' : ''}${actual ? ' — actual' : ''}`)}</option>`;
+    });
+  }).join('');
+}
+
 function pintarDetalle(m) {
   const d = m.datos ?? {};
   const usadas = new Set();
@@ -312,6 +411,7 @@ function pintarDetalle(m) {
   const resto = bloque('Otros datos', Object.keys(d).filter((k) => !usadas.has(k)));
   const tel = telefono(m);
   const revisada = m.revisada_en ? `${ESTADOS[m.estado].nombre} por ${esc(estado.administradoras[m.revisada_por] ?? 'la academia')} · ${fechaHora(m.revisada_en)}` : '';
+  const sinGrupo = !GRUPOS.some((g) => g.id === m.grupo);
 
   const dlg = app.querySelector('[data-detalle]');
   dlg.innerHTML = `
@@ -338,6 +438,16 @@ function pintarDetalle(m) {
           </label>
           <button class="btn ghost btn-chico" type="button" data-a="guardarNota">Guardar nota</button>
         </section>
+        ${m.estado !== 'anulada' ? `
+        <section class="ad-acciones ad-mover">
+          <h3>Cambiar de grupo</h3>
+          ${sinGrupo ? `<p class="ad-pista">Su grupo («${esc(d.Grupo ?? m.grupo)}») ya no está en los horarios de ahora.</p>` : ''}
+          <label class="ad-nota">Grupo de ${esc(nombreSede(m))} (matriculadas / cupo)
+            <select data-mover>${sinGrupo ? '<option value="" selected>Escoja el grupo nuevo</option>' : ''}${opcionesMover(m)}</select>
+          </label>
+          <p class="ad-pista">El pago no cambia: si la mensualidad del grupo nuevo es distinta, arréglelo con la familia.</p>
+          <button class="btn ghost btn-chico" type="button" data-a="mover">${icono('mover')} Mover a este grupo</button>
+        </section>` : ''}
       </div>
       <div class="ad-columna ad-datos">${secciones}${resto}</div>
     </div>`;
@@ -376,6 +486,24 @@ async function actualizarMatricula(id, cambios) {
   return m;
 }
 
+/** Lo que cambia en la matrícula al moverla de grupo (los datos quedan como si la familia lo hubiera escogido). */
+function cambiosDeGrupo(m, g, dias) {
+  const d = { ...m.datos };
+  d.Grupo = g.nombre;
+  d.Modalidad = MODALIDADES[g.modalidad] ?? g.modalidad;
+  d['Días'] = nombresDias(dias);
+  d['Cantidad de días'] = dias.length;
+  d.Horario = horarioDias(g, dias);
+  if (g.modalidad !== 'competitiva') {
+    d['Modalidad grupal'] = 'No aplica';
+    d['Nueva o ya entrena'] = 'No aplica';
+  } else if (m.modalidad !== 'competitiva') {
+    d['Modalidad grupal'] = 'Sin indicar';
+    d['Nueva o ya entrena'] = g.ingreso === false ? 'Ya entrena (nivel de la entrenadora)' : 'Sin indicar (escogió el grupo en Horarios)';
+  }
+  return { grupo: g.id, modalidad: g.modalidad, datos: d };
+}
+
 // ── cargar ─────────────────────────────────────────────────────────────────────────────────
 async function cargar() {
   estado.cargando = true;
@@ -394,7 +522,7 @@ async function cargar() {
   } finally {
     estado.cargando = false;
     app.querySelector('[data-a=actualizar]')?.removeAttribute('aria-busy');
-    if (app.querySelector('[data-lista]')) pintarDatos();
+    pintarRuta();
   }
 }
 
@@ -409,36 +537,28 @@ async function arrancarPanel() {
   }
   if (SOLO_DESCARGA) return pintarDescarga();
   estado.cargando = true;
+  estado.ruta = leerRuta();
+  aplicarParams();
   pintarPanel();
   await cargar();
 }
 
 // ── Excel ──────────────────────────────────────────────────────────────────────────────────
+/** Excel de la lista que se ve (Revisión, Filtrar o Anuladas), con todos los datos. */
 function descargarExcel() {
-  const lista = filtradas();
+  const mod = BASES[estado.ruta.mod] ? estado.ruta.mod : 'filtrar';
+  const lista = filtrar(estado.matriculas, mod, estado.filtro);
   if (!lista.length) return aviso('No hay matrículas para descargar con estos filtros.', 'error');
   const columnas = [];
   for (const m of [...lista].reverse()) for (const k of Object.keys(m.datos ?? {})) if (!columnas.includes(k)) columnas.push(k);
-  const fila = (m) => [
-    fechaHora(m.creada_en),
-    ESTADOS[m.estado].nombre,
-    ...columnas.map((k) => m.datos?.[k] ?? ''),
-    m.nota ?? '',
-  ];
+  const fila = (m) => [fechaHora(m.creada_en), ESTADOS[m.estado].nombre, ...columnas.map((k) => m.datos?.[k] ?? ''), m.nota ?? ''];
   const encabezado = ['Fecha de matrícula', 'Estado', ...columnas, 'Nota de la academia'];
   const sedes = [...new Set(lista.map((m) => m.sede))];
   const hojas = sedes.map((s) => ({
     nombre: nombreSede(lista.find((m) => m.sede === s)),
     filas: [encabezado, ...lista.filter((m) => m.sede === s).reverse().map(fila)], // de la más vieja a la más nueva
   }));
-  bajar(hojas, 'Matrículas Meraki', lista.length);
-}
-
-/** Excel "Por grupos" (propuesta): lo filtrado, sin anuladas salvo que se filtre por ellas. */
-function descargarGrupos() {
-  const lista = paraGrupos(filtradas(), estado.filtro.estado);
-  if (!lista.length) return aviso('No hay matrículas para descargar con estos filtros.', 'error');
-  bajar(hojasPorGrupos(lista, estado.matriculas, nombreSede, ESTADOS), 'Matrícula Meraki - Por grupos', lista.length);
+  bajar(hojas, `Matrícula Meraki - ${BASES[mod].titulo}`, lista.length);
 }
 
 /** Excel oficial: igual a la hoja «INSCRIPCION OFICIAL» de Google (ver oficial.js). */
@@ -475,6 +595,13 @@ app.addEventListener('submit', async (e) => {
   if (!form) return;
   e.preventDefault();
   const d = Object.fromEntries(new FormData(form));
+  if (form.dataset.form === 'rango') {
+    if (!d.desde || !d.hasta) return errorDe(form, 'Escoja las dos fechas.');
+    if (d.hasta < d.desde) return errorDe(form, 'La fecha de fin va después de la de inicio.');
+    Object.assign(estado.inicio, { cumples: 'rango', rango: { desde: d.desde, hasta: d.hasta }, menuCumples: false });
+    form.closest('dialog').close();
+    return pintarRuta();
+  }
   ocupado(form, true);
   try {
     if (form.dataset.form === 'entrar') {
@@ -500,6 +627,14 @@ app.addEventListener('submit', async (e) => {
   }
 });
 
+/** Después de confirmar o anular desde una lista, la fila se va con una animación. */
+function salirDeLista(id) {
+  const fila = app.querySelector(`.ad-fila[data-id="${CSS.escape(id)}"]`);
+  if (!fila || sinMovimiento()) return pintarRuta();
+  fila.classList.add('sale');
+  setTimeout(pintarRuta, 380);
+}
+
 const acciones = {
   olvido: pintarOlvido,
   volverEntrar: () => pintarEntrar(),
@@ -507,16 +642,87 @@ const acciones = {
   async salir() {
     await salir();
     estado.matriculas = [];
+    estado.animado = false;
+    estado.filtro = { ...FILTRO_VACIO };
     pintarEntrar();
   },
   actualizar: cargar,
   excel: descargarExcel,
   excelOficial: descargarOficial,
   bajarOficial,
-  excelGrupos: descargarGrupos,
-  vista(b) { estado.vista = b.dataset.vista; pintarDatos(); },
-  sede(b) { estado.filtro.sede = b.dataset.sede; pintarDatos(); },
-  estado(b) { estado.filtro.estado = b.dataset.estado; pintarDatos(); },
+  abrirMenu,
+  cerrarMenu,
+  volver(b, e) {
+    e.preventDefault();
+    if (estado.pasos > 0) history.back();
+    else irA('#/inicio');
+  },
+  // ── inicio ──
+  serie(b) {
+    const k = b.dataset.serie;
+    estado.inicio.serie = estado.inicio.serie === k ? '' : k;
+    estado.inicio.animarLinea = !sinMovimiento();
+    pintarRuta();
+  },
+  escala(b) {
+    if (estado.inicio.escala === b.dataset.escala) return;
+    estado.inicio.escala = b.dataset.escala;
+    estado.inicio.animarLinea = !sinMovimiento();
+    pintarRuta();
+  },
+  dia(b) {
+    const k = b.dataset.dia;
+    estado.inicio.dia = estado.inicio.dia === k ? '' : k;
+    pintarRuta();
+    if (!estado.inicio.dia) app.querySelector(`.gr-col[data-dia="${k}"]`)?.focus();
+    else app.querySelector('.gr-pop-cerrar')?.focus({ preventScroll: true });
+  },
+  menuCumples() {
+    estado.inicio.menuCumples = !estado.inicio.menuCumples;
+    pintarRuta();
+    app.querySelector('.in-menu button')?.focus({ preventScroll: true });
+  },
+  cumples(b) {
+    estado.inicio.menuCumples = false;
+    if (b.dataset.modo === 'rango') {
+      const dlg = app.querySelector('[data-rango]');
+      const hoy = new Date().toLocaleDateString('en-CA', zona);
+      dlg.querySelector('[name=desde]').value = estado.inicio.rango?.desde ?? hoy;
+      dlg.querySelector('[name=hasta]').value = estado.inicio.rango?.hasta ?? hoy;
+      dlg.querySelector('.ad-error').textContent = '';
+      pintarRuta();
+      return dlg.showModal();
+    }
+    estado.inicio.cumples = b.dataset.modo;
+    pintarRuta();
+  },
+  cerrarRango: () => app.querySelector('[data-rango]')?.close(),
+  // ── Grupos ✓ ──
+  grupoSolo(b) {
+    estado.grupoSolo = estado.grupoSolo === b.dataset.grupo ? '' : b.dataset.grupo;
+    pintarRuta();
+  },
+  plegar() {
+    const plegado = app.querySelector('.pn')?.classList.contains('plegado');
+    localStorage.setItem('meraki-menu', plegado ? 'abierto' : 'plegado');
+    aplicarPlegado();
+  },
+  // ── filtros ──
+  filtro(b) {
+    const { campo, valor: v } = b.dataset;
+    estado.filtro[campo] = estado.filtro[campo] === v && v ? '' : v;
+    estado.cambio = true;
+    if (campo === 'sede' || campo === 'modalidad') {
+      const g = GRUPOS.find((x) => x.id === estado.filtro.grupo);
+      if (g && ((estado.filtro.sede && g.sede !== estado.filtro.sede) || (estado.filtro.modalidad && g.modalidad !== estado.filtro.modalidad))) estado.filtro.grupo = '';
+    }
+    pintarRuta();
+  },
+  limpiar() {
+    estado.filtro = { ...FILTRO_VACIO };
+    estado.cambio = true;
+    pintarRuta();
+  },
   abrir(b) {
     const m = estado.matriculas.find((x) => x.id === b.dataset.id);
     if (m) pintarDetalle(m);
@@ -524,10 +730,17 @@ const acciones = {
   async cambiarEstado(b) {
     b.disabled = true;
     try {
+      const antes = estado.matriculas.find((x) => x.id === estado.abierta)?.estado;
       const m = await actualizarMatricula(estado.abierta, { estado: b.dataset.estado });
       aviso(`${m.atleta}: ${ESTADOS[m.estado].nombre.toLowerCase()}.`);
-      pintarDatos();
-      pintarDetalle(m);
+      const base = BASES[estado.ruta.mod];
+      if (base && antes === base.estado && m.estado !== base.estado) {
+        app.querySelector('[data-detalle]').close();
+        salirDeLista(m.id);
+      } else {
+        pintarRuta();
+        pintarDetalle(m);
+      }
     } catch (e) {
       b.disabled = false;
       aviso(`No se pudo guardar: ${e.message}`, 'error');
@@ -541,6 +754,30 @@ const acciones = {
     b.dataset.estado = 'anulada';
     b.textContent = '¿Seguro? Tocar otra vez para anular';
     setTimeout(() => { if (b.isConnected) { delete b.dataset.seguro; b.textContent = 'Anular'; } }, 4000);
+  },
+  async mover(b) {
+    const m = estado.matriculas.find((x) => x.id === estado.abierta);
+    const [id, dias] = (app.querySelector('[data-mover]')?.value ?? '').split('|');
+    const g = GRUPOS.find((x) => x.id === id);
+    if (!m || !g) return aviso('Escoja el grupo nuevo.', 'error');
+    const cambios = cambiosDeGrupo(m, g, dias.split(','));
+    if (cambios.grupo === m.grupo && cambios.datos['Días'] === m.datos?.['Días']) return aviso('Ya está en ese grupo.', 'error');
+    if (!b.dataset.seguro) {
+      b.dataset.seguro = '1';
+      b.textContent = `¿Mover a ${g.nombre}? Tocar otra vez`;
+      setTimeout(() => { if (b.isConnected) { delete b.dataset.seguro; b.innerHTML = `${icono('mover')} Mover a este grupo`; } }, 4000);
+      return;
+    }
+    b.disabled = true;
+    try {
+      const nueva = await actualizarMatricula(m.id, cambios);
+      aviso(`${nueva.atleta} ahora está en ${g.nombre} (${nombresDias(dias.split(','))}).`);
+      pintarRuta();
+      pintarDetalle(nueva);
+    } catch (e) {
+      b.disabled = false;
+      aviso(`No se pudo mover: ${e.message}`, 'error');
+    }
   },
   async guardarNota(b) {
     const nota = app.querySelector('[data-nota]').value.trim();
@@ -558,13 +795,29 @@ const acciones = {
 
 app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-a]');
-  if (b && acciones[b.dataset.a]) acciones[b.dataset.a](b);
+  // tocar fuera de la ventanita del día o del menú de cumpleaños los cierra
+  const ui = estado.inicio;
+  if ((ui.dia && !e.target.closest('.gr-pop, .gr-col')) || (ui.menuCumples && !e.target.closest('.in-desplegable'))) {
+    const accion = b?.dataset.a;
+    if (accion !== 'dia' && accion !== 'menuCumples' && accion !== 'cumples') {
+      ui.dia = '';
+      ui.menuCumples = false;
+      if (!b) return pintarRuta();
+    }
+  }
+  if (b && acciones[b.dataset.a]) acciones[b.dataset.a](b, e);
   // tocar fuera del detalle lo cierra
   if (e.target.matches('dialog[data-detalle]')) e.target.close();
 });
-// las filas de "Por grupos" son filas de tabla: también se abren con Enter
+// las filas de "Grupos ✓" son filas de tabla: también se abren con Enter
 app.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('tr[data-a=abrir]')) acciones.abrir(e.target);
+  if (e.key === 'Escape' && app.querySelector('.pn.menu-abierto')) cerrarMenu();
+  if (e.key === 'Escape' && (estado.inicio.dia || estado.inicio.menuCumples)) {
+    estado.inicio.dia = '';
+    estado.inicio.menuCumples = false;
+    pintarRuta();
+  }
 });
 app.addEventListener('close', (e) => {
   if (e.target.matches('[data-detalle]')) estado.abierta = null;
@@ -577,13 +830,43 @@ app.addEventListener('input', (e) => {
   estado.filtro[k] = e.target.value;
   if (k === 'q') {
     clearTimeout(tBuscar);
-    tBuscar = setTimeout(pintarDatos, 150);
-  } else pintarDatos();
+    tBuscar = setTimeout(() => pintarRuta({ conservarFoco: true }), 180);
+  } else {
+    estado.cambio = true;
+    pintarRuta();
+  }
 });
+
+// ── globito de los gráficos (data-tip) ─────────────────────────────────────────────────────
+const tip = document.createElement('div');
+tip.className = 'gr-tip';
+tip.setAttribute('role', 'tooltip');
+tip.hidden = true;
+document.body.append(tip);
+const ponerTip = (el, x, y) => {
+  tip.textContent = el.dataset.tip;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(innerWidth - r.width - 8, Math.max(8, x - r.width / 2))}px`;
+  tip.style.top = `${Math.max(8, y - r.height - 14)}px`;
+};
+app.addEventListener('pointermove', (e) => {
+  const el = e.target.closest?.('[data-tip]');
+  if (el) ponerTip(el, e.clientX, e.clientY);
+  else tip.hidden = true;
+});
+app.addEventListener('pointerleave', () => { tip.hidden = true; });
+app.addEventListener('focusin', (e) => {
+  const el = e.target.closest?.('[data-tip]');
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  ponerTip(el, r.left + r.width / 2, r.top);
+});
+app.addEventListener('focusout', () => { tip.hidden = true; });
 
 // al volver a la pestaña, trae lo nuevo (si pasó más de un minuto)
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && app.querySelector('[data-lista]') && Date.now() - estado.ultimaCarga > 60000) cargar();
+  if (document.visibilityState === 'visible' && app.querySelector('#contenido') && Date.now() - estado.ultimaCarga > 60000) cargar();
 });
 
 // ── arrancar ───────────────────────────────────────────────────────────────────────────────

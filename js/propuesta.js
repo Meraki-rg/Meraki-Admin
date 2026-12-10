@@ -3,7 +3,7 @@ import { esc } from './formato.js';
 import { ENCABEZADOS_OFICIAL, fechaCorta, filaOficial } from './oficial.js';
 
 /*
- * La propuesta (se prende con PROPUESTA en config.js): la vista "Por grupos" (en la página y en Excel),
+ * Ayudas de los módulos: la vista "Por grupos" (Grupos ✓ y su Excel),
  * los filtros de más, los cupos por grupo y los avisos de cumpleaños y de edad.
  */
 
@@ -146,22 +146,26 @@ export const paraGrupos = (lista, filtroEstado) => (filtroEstado === 'anulada' ?
  * El HTML de "Por grupos". lista: las matrículas filtradas; todas: todas (para los cupos);
  * sedes: las sedes a mostrar; nombreSede(id); estados: { id: { nombre } }.
  */
-export function vistaGrupos({ lista, todas, sedes, nombreSede, estados }) {
+export function vistaGrupos({ lista, todas, sedes, nombreSede, estados, solo = '' }) {
   const ocup = ocupacion(todas);
   return sedes.map((sede) => {
     const secs = secciones(lista, sede);
-    const cupos = GRUPOS.filter((g) => g.sede === sede).map((g) => {
+    // las tarjetas de cupo se tocan para ver solo ese grupo (las demás se ponen en gris)
+    const cupos = GRUPOS.filter((g) => g.sede === sede).map((g, i) => {
       const n = ocup[g.id] ?? 0;
-      return `<span class="ad-cupo ${tono(g).clase} ${n >= g.cupo ? 'lleno' : ''}" title="${esc(g.nombre)}: ${n} matriculadas de ${g.cupo} cupos">
-        <b>${esc(g.cod === 'BG' ? g.nombre.replace('Baby gimnasia', 'Baby') : g.nombre)}</b><span>${n} / ${g.cupo}</span></span>`;
+      const elegido = solo === g.id;
+      return `<button type="button" class="ad-cupo ${tono(g).clase} ${n >= g.cupo ? 'lleno' : ''} ${elegido ? 'elegido' : ''} ${solo && !elegido ? 'apagado' : ''}"
+        data-a="grupoSolo" data-grupo="${esc(g.id)}" aria-pressed="${elegido}" style="--i:${i}" title="${esc(g.nombre)}: ${n} matriculadas de ${g.cupo} cupos${elegido ? ' · toque otra vez para ver todos' : ' · toque para ver solo este grupo'}">
+        <b>${esc(g.cod === 'BG' ? g.nombre.replace('Baby gimnasia', 'Baby') : g.nombre)}</b><span>${n} / ${g.cupo}</span></button>`;
     }).join('');
-    const llenas = secs.filter((s) => s.matriculas.length);
+    const llenas = secs.filter((s) => (solo ? s.id === solo : s.matriculas.length));
     const n = llenas.reduce((s, x) => s + x.matriculas.length, 0);
     return `
     <section class="ad-sede-grupos">
-      <h2>${esc(nombreSede(sede))} <small>${n} atleta${n === 1 ? '' : 's'}</small></h2>
+      <h2>${esc(nombreSede(sede))} <small>${n} atleta${n === 1 ? '' : 's'}${solo ? ' en este grupo' : ''}</small></h2>
+      <p class="ad-pista">${solo ? 'Viendo solo un grupo. Toque la tarjeta otra vez para ver todos.' : 'Toque un grupo para ver solo ese.'}</p>
       <div class="ad-cupos" aria-label="Cupos por grupo (matriculadas / cupo, sin contar anuladas)">${cupos}</div>
-      ${llenas.length ? llenas.map(({ g, id, matriculas }) => `
+      ${llenas.length && llenas.some((s) => s.matriculas.length) ? llenas.map(({ g, id, matriculas }) => `
       <section class="ad-seccion ${tono(g).clase}">
         <header>
           <b>${esc(g?.nombre ?? matriculas[0].datos?.Grupo ?? id)}</b>
@@ -186,7 +190,7 @@ export function vistaGrupos({ lista, todas, sedes, nombreSede, estados }) {
             </tr>`;
           }).join('')}</tbody>
         </table></div>
-      </section>`).join('') : '<p class="ad-vacio">Ninguna matrícula en esta sede con estos filtros.</p>'}
+      </section>`).join('') : `<p class="ad-vacio">${solo ? 'Este grupo todavía no tiene matrículas con el pago confirmado.' : 'Ninguna matrícula en esta sede con estos filtros.'}</p>`}
     </section>`;
   }).join('');
 }
