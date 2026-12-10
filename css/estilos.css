@@ -713,8 +713,14 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; }
 .gr-seg em { font-style: normal; font-weight: 700; font-size: 13px; color: var(--blanco); text-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
 
 /* cupos */
-.gr-cupos { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-.gr-cupos li { display: grid; grid-template-columns: minmax(110px, 38%) 1fr 70px; align-items: center; gap: 10px; font-size: 14px; }
+.gr-cupos { list-style: none; margin: 0 -8px; padding: 0; display: grid; gap: 2px; }
+.gr-cupos li { display: block; }
+.gr-cupo-fila {
+  display: grid; grid-template-columns: minmax(110px, 38%) 1fr 70px; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 3px 8px;
+  border: 0; border-radius: 10px; background: none; font: 14px var(--font-body); color: inherit; text-align: left; cursor: pointer; transition: background .15s, transform .15s;
+}
+.gr-cupo-fila:hover { background: rgba(255, 255, 255, .75); transform: translateX(3px); }
+.gr-cupo-fila:active { transform: scale(.98); }
 .gr-cupo-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gr-cupo-pista { height: 12px; border-radius: 99px; background: var(--gris-claro); overflow: hidden; }
 .gr-cupo-pista span { display: block; height: 100%; border-radius: 99px; transform-origin: left; }
@@ -1094,4 +1100,35 @@ button.ad-cupo.apagado:hover { filter: none; opacity: 1; }
   .in-kpis .btn { justify-self: end; margin: 0; }
   .in-escalas button { padding: 0 10px; }
   .in-kpis div > span { white-space: nowrap; }
+  .in-abajo .in-sedes { grid-column: 1 / -1; }
 }
+
+/* cumpleaños: una tarjeta por sede */
+.in-cumples h2.in-sede-titulo { position: static; font-size: 17px; padding: 10px 12px; }
+.in-cumples-fila { margin: 10px 0 6px; align-items: center; }
+.in-cumples-fila .in-sub { margin: 0; }
+.in-cumples-lista { max-height: 300px; }
+.in-abajo { align-items: stretch; }
+.in-tareas { display: flex; flex-direction: column; }
+
+/* la ventana de un grupo (desde Cupos por grupo) */
+.ad-grupo-ventana { width: min(100% - 24px, 520px); padding: 0; overflow: hidden; }
+.ad-grupo-ventana .ad-cerrar { position: absolute; top: 12px; right: 12px; }
+.vg-cabeza { display: flex; align-items: center; gap: 14px; padding: 22px 84px 18px 22px; background: var(--gris-claro); }
+.vg-cabeza.morado { background: var(--lila-suave); }
+.vg-cabeza.verde { background: var(--lima-suave); }
+.vg-cabeza img { height: 50px; width: auto; }
+.vg-cabeza h2 { font-size: 22px; margin: 0; }
+.vg-cabeza p { margin: 2px 0 0; color: var(--mute); font-size: 13px; }
+.vg-cupo { display: grid; justify-items: end; margin-left: auto; text-align: right; }
+.vg-cupo b { font: 26px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.vg-cupo small { color: var(--mute); font-weight: 700; font-size: 12px; }
+.vg-cupo.lleno b, .vg-cupo.lleno small { color: #B71C1C; }
+.vg-nota { margin: 12px 22px 0; padding: 8px 12px; border-radius: 12px; background: #FFF1DE; color: #8A4B00; font-size: 13px; font-weight: 700; }
+.vg-lista { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 4px; max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.vg-lista button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 52px; padding: 6px 10px; border: 0; border-radius: 12px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.vg-lista button:hover { background: var(--gris-claro); }
+.vg-lista button > span:first-child { display: grid; min-width: 0; }
+.vg-lista small { color: var(--mute); font-size: 12px; }
+.ad-grupo-ventana .ad-vacio { margin: 18px 22px; }
+.vg-pie { padding: 10px 22px 18px; border-top: 1px solid var(--gris-claro); justify-content: flex-end; }

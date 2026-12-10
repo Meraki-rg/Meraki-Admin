@@ -3,7 +3,7 @@ import { DIAS, GRUPOS } from './datos/grupos.js';
 import { crc, esc } from './formato.js';
 import { icono } from './iconos.js';
 import {
-  BASES, ESTADOS, MODALIDADES, MODOS_CUMPLE, PESTANAS, codigoFiltro, filtrar, moduloGrupos, moduloInicio, moduloLista, nombreSede,
+  BASES, ESTADOS, MODALIDADES, PESTANAS, SEDES, codigoFiltro, filtrar, moduloGrupos, moduloInicio, moduloLista, nombreSede, ventanaGrupo,
 } from './modulos.js';
 import { hojasOficiales } from './oficial.js';
 import { ocupacion } from './propuesta.js';
@@ -44,7 +44,7 @@ const estado = {
   pasos: 0, // cuántas pantallas lleva dentro del panel (para el botón Volver)
   animado: false, // el inicio se anima solo la primera vez
   // lo que se escogió en el inicio: estado de la dona, escala de las líneas, día abierto, cumpleaños
-  inicio: { serie: '', escala: 'dias', dia: '', cumples: 'pronto', rango: null, menuCumples: false, animarLinea: false },
+  inicio: { serie: '', escala: 'dias', dia: '', cumples: {}, rango: {}, menuCumples: '', animarLinea: false },
   grupoSolo: '', // Grupos ✓: ver solo un grupo
   cambio: false, // el filtro acaba de cambiar (las etiquetas y la lista lo marcan)
   cargando: false,
@@ -223,9 +223,11 @@ function pintarPanel() {
       </div>
     </div>
     <dialog class="ad-detalle" data-detalle aria-labelledby="ad-detalle-titulo"></dialog>
+    <dialog class="ad-mini ad-grupo-ventana" data-ventana-grupo aria-labelledby="t-grupo"></dialog>
     <dialog class="ad-mini" data-rango aria-labelledby="t-rango">
       <form data-form="rango" novalidate>
         <h2 id="t-rango">Cumpleaños entre dos fechas</h2>
+        <p class="in-sub" data-rango-sede></p>
         <label>Desde<input type="date" name="desde" required></label>
         <label>Hasta<input type="date" name="hasta" required></label>
         <p class="ad-error" role="alert"></p>
@@ -344,11 +346,12 @@ function irA(hash) {
 
 window.addEventListener('hashchange', () => {
   if (!app.querySelector('#contenido')) return;
+  app.querySelector('[data-ventana-grupo][open]')?.close();
   const antes = estado.ruta;
   estado.ruta = leerRuta();
   if (antes.mod !== estado.ruta.mod || antes.params.get('sede') !== estado.ruta.params.get('sede')) estado.grupoSolo = '';
   estado.inicio.dia = '';
-  estado.inicio.menuCumples = false;
+  estado.inicio.menuCumples = '';
   aplicarParams();
   estado.pasos = estado.ruta.mod === 'inicio' ? 0 : estado.pasos + 1;
   cerrarMenu();
@@ -598,7 +601,10 @@ app.addEventListener('submit', async (e) => {
   if (form.dataset.form === 'rango') {
     if (!d.desde || !d.hasta) return errorDe(form, 'Escoja las dos fechas.');
     if (d.hasta < d.desde) return errorDe(form, 'La fecha de fin va después de la de inicio.');
-    Object.assign(estado.inicio, { cumples: 'rango', rango: { desde: d.desde, hasta: d.hasta }, menuCumples: false });
+    const sede = form.closest('dialog').dataset.sede;
+    estado.inicio.cumples[sede] = 'rango';
+    estado.inicio.rango[sede] = { desde: d.desde, hasta: d.hasta };
+    estado.inicio.menuCumples = '';
     form.closest('dialog').close();
     return pintarRuta();
   }
@@ -677,24 +683,33 @@ const acciones = {
     if (!estado.inicio.dia) app.querySelector(`.gr-col[data-dia="${k}"]`)?.focus();
     else app.querySelector('.gr-pop-cerrar')?.focus({ preventScroll: true });
   },
-  menuCumples() {
-    estado.inicio.menuCumples = !estado.inicio.menuCumples;
+  menuCumples(b) {
+    const sede = b.dataset.sede;
+    estado.inicio.menuCumples = estado.inicio.menuCumples === sede ? '' : sede;
     pintarRuta();
     app.querySelector('.in-menu button')?.focus({ preventScroll: true });
   },
   cumples(b) {
-    estado.inicio.menuCumples = false;
-    if (b.dataset.modo === 'rango') {
+    const { sede, modo } = b.dataset;
+    estado.inicio.menuCumples = '';
+    if (modo === 'rango') {
       const dlg = app.querySelector('[data-rango]');
       const hoy = new Date().toLocaleDateString('en-CA', zona);
-      dlg.querySelector('[name=desde]').value = estado.inicio.rango?.desde ?? hoy;
-      dlg.querySelector('[name=hasta]').value = estado.inicio.rango?.hasta ?? hoy;
+      dlg.dataset.sede = sede;
+      dlg.querySelector('[data-rango-sede]').textContent = `Sede ${SEDES[sede]?.nombre ?? sede}`;
+      dlg.querySelector('[name=desde]').value = estado.inicio.rango[sede]?.desde ?? hoy;
+      dlg.querySelector('[name=hasta]').value = estado.inicio.rango[sede]?.hasta ?? hoy;
       dlg.querySelector('.ad-error').textContent = '';
       pintarRuta();
       return dlg.showModal();
     }
-    estado.inicio.cumples = b.dataset.modo;
+    estado.inicio.cumples[sede] = modo;
     pintarRuta();
+  },
+  cupoGrupo(b) {
+    const dlg = app.querySelector('[data-ventana-grupo]');
+    dlg.innerHTML = ventanaGrupo(estado.matriculas, b.dataset.grupo);
+    dlg.showModal();
   },
   cerrarRango: () => app.querySelector('[data-rango]')?.close(),
   // ── Grupos ✓ ──
@@ -724,6 +739,7 @@ const acciones = {
     pintarRuta();
   },
   abrir(b) {
+    app.querySelector('[data-ventana-grupo][open]')?.close(); // desde la ventana de un grupo
     const m = estado.matriculas.find((x) => x.id === b.dataset.id);
     if (m) pintarDetalle(m);
   },
@@ -801,13 +817,13 @@ app.addEventListener('click', (e) => {
     const accion = b?.dataset.a;
     if (accion !== 'dia' && accion !== 'menuCumples' && accion !== 'cumples') {
       ui.dia = '';
-      ui.menuCumples = false;
+      ui.menuCumples = '';
       if (!b) return pintarRuta();
     }
   }
   if (b && acciones[b.dataset.a]) acciones[b.dataset.a](b, e);
   // tocar fuera del detalle lo cierra
-  if (e.target.matches('dialog[data-detalle]')) e.target.close();
+  if (e.target.matches('dialog[data-detalle], dialog[data-ventana-grupo], dialog[data-rango]')) e.target.close();
 });
 // las filas de "Grupos ✓" son filas de tabla: también se abren con Enter
 app.addEventListener('keydown', (e) => {
@@ -815,7 +831,7 @@ app.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && app.querySelector('.pn.menu-abierto')) cerrarMenu();
   if (e.key === 'Escape' && (estado.inicio.dia || estado.inicio.menuCumples)) {
     estado.inicio.dia = '';
-    estado.inicio.menuCumples = false;
+    estado.inicio.menuCumples = '';
     pintarRuta();
   }
 });

@@ -106,7 +106,7 @@ const diasCortos = (dias) => {
 export const horarioGrupo = (g) => (g.tramos
   ? g.tramos.map((t) => `${diasCortos(t.dias)} ${t.hora}`).join(' · ')
   : `${diasCortos(g.dias)}${g.o ? ' (uno o ambos)' : ''} ${g.hora}`);
-const edadesGrupo = (g) => (g.min == null ? 'según nivel' : g.max >= 99 ? `${g.min} años o más` : `${g.min}–${g.max} años`);
+export const edadesGrupo = (g) => (g.min == null ? 'según nivel' : g.max >= 99 ? `${g.min} años o más` : `${g.min}–${g.max} años`);
 
 /** Matriculadas (sin las anuladas) por id de grupo, contando todas las matrículas. */
 export function ocupacion(todas) {

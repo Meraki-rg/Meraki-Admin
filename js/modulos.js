@@ -2,7 +2,7 @@ import { GRUPOS } from './datos/grupos.js';
 import { crc, esc } from './formato.js';
 import { COLOR_ESTADO, cifra, cupos, dona, lineas, porDia, sedesModalidad } from './graficos.js';
 import { icono } from './iconos.js';
-import { avisos, avisosHtml, horarioGrupo, ocupacion, ordenSedes, vistaGrupos } from './propuesta.js';
+import { avisosHtml, edad, edadesGrupo, horarioGrupo, ocupacion, ordenSedes, secciones, vistaGrupos } from './propuesta.js';
 
 /*
  * El HTML de cada módulo del panel: Inicio (gráficos), Revisión, Filtrar, Anuladas y Grupos ✓.
@@ -358,42 +358,66 @@ function cumpleaneras(vivas, modo, rango) {
   return lista.sort((a, b) => a.cuando - b.cuando);
 }
 
-function tarjetaCumples(vivas, ui) {
-  const modo = MODOS_CUMPLE[ui.cumples] ? ui.cumples : 'pronto';
-  let lista = cumpleaneras(vivas, modo, ui.rango);
+/** La tarjeta de cumpleaños de una sede; cada sede escoge su periodo (ui.cumples[sede], ui.rango[sede]). */
+function tarjetaCumples(vivas, sede, ui) {
+  const modo = MODOS_CUMPLE[ui.cumples[sede]] ? ui.cumples[sede] : 'pronto';
+  const rango = ui.rango[sede];
+  let lista = cumpleaneras(vivas.filter((m) => m.sede === sede), modo, rango);
   if (modo === 'pronto') lista = lista.slice(0, 30);
-  const titulo = modo === 'rango' && ui.rango
-    ? `${corto(mediodia(ui.rango.desde), { day: 'numeric', month: 'short' })} – ${corto(mediodia(ui.rango.hasta), { day: 'numeric', month: 'short' })}`
+  const titulo = modo === 'rango' && rango
+    ? `${corto(mediodia(rango.desde), { day: 'numeric', month: 'short' })} – ${corto(mediodia(rango.hasta), { day: 'numeric', month: 'short' })}`
     : MODOS_CUMPLE[modo];
-  // primero San Ramón y abajo Naranjo (y cualquier otra sede después)
-  const porSede = [...new Set(['san-ramon', 'naranjo', ...vivas.map((m) => m.sede)])]
-    .map((s) => [s, lista.filter((x) => x.m.sede === s)]).filter(([, l]) => l.length);
-  const menu = ui.menuCumples ? `
+  const abierto = ui.menuCumples === sede;
+  const id = `t-cumples-${sede}`;
+  const menu = abierto ? `
     <div class="in-menu" role="menu">
-      ${Object.entries(MODOS_CUMPLE).map(([k, t]) => `<button type="button" role="menuitemradio" aria-checked="${modo === k}" class="${modo === k ? 'activo' : ''}" data-a="cumples" data-modo="${k}">
+      ${Object.entries(MODOS_CUMPLE).map(([k, t]) => `<button type="button" role="menuitemradio" aria-checked="${modo === k}" class="${modo === k ? 'activo' : ''}" data-a="cumples" data-sede="${esc(sede)}" data-modo="${k}">
         <span aria-hidden="true">${{ pronto: '⏳', semana: '📅', mes: '🗓️', rango: '↔️' }[k]}</span> ${t}${k === 'rango' ? '…' : ''}</button>`).join('')}
     </div>` : '';
   return `
-    <div class="in-titulo-fila"><h2 id="t-cumples" class="in-titulo">Cumpleaños <span aria-hidden="true">🎂</span></h2>
+    <h2 id="${id}" class="in-sede-titulo ${SEDES[sede]?.clase ?? ''}"><img src="assets/img/${logoDe(sede)}" alt="" width="22" height="32">Cumpleaños ${esc(SEDES[sede]?.nombre ?? sede)} <span aria-hidden="true">🎂</span></h2>
+    <div class="in-titulo-fila in-cumples-fila">
+      <p class="in-sub">${plural(lista.length, 'cumpleañera')}${modo === 'pronto' && lista.length ? ', la más cercana primero' : ''}.</p>
       <div class="in-desplegable">
-        <button type="button" class="in-elegir" data-a="menuCumples" aria-haspopup="menu" aria-expanded="${Boolean(ui.menuCumples)}">${esc(titulo)} ${icono('abajo')}</button>
+        <button type="button" class="in-elegir" data-a="menuCumples" data-sede="${esc(sede)}" aria-haspopup="menu" aria-expanded="${abierto}">${esc(titulo)} ${icono('abajo')}</button>
         ${menu}
       </div>
     </div>
-    <p class="in-sub">${plural(lista.length, 'cumpleañera')}${modo === 'pronto' && lista.length ? ', de la más cercana a la más lejana' : ''}.</p>
     <div class="in-cumples-lista">
-      ${porSede.length ? porSede.map(([s, l]) => `
-        <h3 class="in-sede-titulo ${SEDES[s]?.clase ?? ''}"><img src="assets/img/${logoDe(s)}" alt="" width="18" height="26">${esc(SEDES[s]?.nombre ?? s)} <small>${l.length}</small></h3>
-        <ul class="in-mini">${l.map(({ m, texto, faltan }) => `
-          <li><button type="button" class="${faltan === 0 ? 'hoy' : ''}" data-a="abrir" data-id="${esc(m.id)}"><b>${esc(m.atleta)}</b><small>${esc(texto)} · ${esc(nombreGrupo(m))}</small></button></li>`).join('')}</ul>`).join('')
+      ${lista.length ? `<ul class="in-mini">${lista.map(({ m, texto, faltan }) => `
+          <li><button type="button" class="${faltan === 0 ? 'hoy' : ''}" data-a="abrir" data-id="${esc(m.id)}"><b>${esc(m.atleta)}</b><small>${esc(texto)} · ${esc(nombreGrupo(m))}</small></button></li>`).join('')}</ul>`
       : `<p class="in-sub">Nadie cumple años ${modo === 'semana' ? 'en los próximos 7 días' : modo === 'mes' ? 'este mes' : 'en esas fechas'}.</p>`}
     </div>`;
+}
+
+/** La ventana de un grupo: quiénes están (sin anuladas, de la más pequeña a la mayor) y cómo va su pago. */
+export function ventanaGrupo(matriculas, id) {
+  const g = GRUPOS.find((x) => x.id === id);
+  if (!g) return '';
+  const vivas = matriculas.filter((m) => m.estado !== 'anulada');
+  const lista = secciones(vivas, g.sede).find((s) => s.id === id)?.matriculas ?? [];
+  const pend = lista.filter((m) => m.estado === 'pendiente').length;
+  return `
+    <form method="dialog" class="ad-cerrar"><button class="btn ghost ad-redondo" aria-label="Cerrar">${icono('cerrar')}</button></form>
+    <header class="vg-cabeza ${SEDES[g.sede]?.clase ?? ''}">
+      <img src="assets/img/${logoDe(g.sede)}" alt="" width="34" height="50">
+      <div><h2 id="t-grupo">${esc(g.nombre)}</h2>
+      <p>${esc(SEDES[g.sede]?.nombre ?? g.sede)} · ${esc(MODALIDADES[g.modalidad] ?? g.modalidad)}<br>${esc(horarioGrupo(g))} · ${esc(edadesGrupo(g))}</p></div>
+      <span class="vg-cupo ${lista.length >= g.cupo ? 'lleno' : ''}"><b>${lista.length} / ${g.cupo}</b><small>${lista.length >= g.cupo ? 'Lleno' : `quedan ${g.cupo - lista.length}`}</small></span>
+    </header>
+    ${pend ? `<p class="vg-nota">${plural(pend, 'matrícula')} de este grupo ${pend === 1 ? 'está' : 'están'} por revisar.</p>` : ''}
+    ${lista.length ? `<ul class="vg-lista">${lista.map((m) => `
+      <li><button type="button" data-a="abrir" data-id="${esc(m.id)}">
+        <span><b>${esc(m.atleta)}</b><small>${edad(m) ?? '?'} años${m.datos?.['Días'] ? ` · ${esc(m.datos['Días'])}` : ''}</small></span>
+        <span class="ad-estado ${m.estado}">${ESTADOS[m.estado].nombre}</span>
+      </button></li>`).join('')}</ul>` : '<p class="ad-vacio">Todavía nadie se ha matriculado en este grupo.</p>'}
+    <div class="ad-botones vg-pie"><a class="btn ghost btn-chico" href="#/filtrar/grupo?sede=${esc(g.sede)}&grupo=${esc(g.id)}">${icono('filtro')} Ver en Filtrar</a></div>`;
 }
 
 const AVATARES = [['Joss', 'lima'], ['Val', 'turquesa'], ['Steph', 'lila']];
 const ESCALAS = { dias: 'Días', semanas: 'Semanas', meses: 'Meses' };
 
-/** ui: { serie, escala, dia, cumples, rango, menuCumples, animarLinea } (lo que se escogió en el inicio). */
+/** ui: { serie, escala, dia, cumples: {sede: modo}, rango: {sede: {desde, hasta}}, menuCumples: sede, animarLinea } (lo que se escogió en el inicio). */
 export function moduloInicio(matriculas, { yo, cargando, administradoras, ui }) {
   if (cargando && !matriculas.length) return '<p class="ad-vacio">Cargando matrículas…</p>';
   const c = { total: matriculas.length, pendiente: 0, confirmada: 0, anulada: 0 };
@@ -406,9 +430,6 @@ export function moduloInicio(matriculas, { yo, cargando, administradoras, ui }) 
   const hoyN = dias.at(-1).n;
   const sedes = sedesEnOrden(vivas);
   const ocup = ocupacion(matriculas);
-  const edades = vivas.filter((m) => avisos(m).some((x) => x.tipo === 'edad')).length;
-  const salud = vivas.filter((m) => /^s[ií]/i.test(m.datos?.['Enfermedad o condición'] ?? '') || /^s[ií]/i.test(m.datos?.['Lesiones o quebraduras'] ?? '')).length;
-  const sinFotos = vivas.filter((m) => /^no/i.test(m.datos?.['Autoriza fotos'] ?? '')).length;
   const nombre = (yo || '').split(' ')[0];
   const hoyLargo = new Date().toLocaleDateString('es-CR', { ...zona, weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (l) => l.toUpperCase());
   const equipo = Object.values(administradoras ?? {});
@@ -456,8 +477,16 @@ export function moduloInicio(matriculas, { yo, cargando, administradoras, ui }) 
         <div class="gr-dias-caja">${porDia(dias, ui.dia)}${ui.dia ? ventanaDia(matriculas, ui.dia, dias) : ''}</div>
       </section>
 
-      <section class="tarjeta in-cumples" style="--i:3" aria-labelledby="t-cumples">${tarjetaCumples(vivas, ui)}</section>
+      <section class="tarjeta in-tareas" style="--i:3" aria-labelledby="t-tareas">
+        <h2 id="t-tareas" class="in-titulo">Tareas</h2>
+        <div class="in-equipo">${AVATARES.map(([n, t]) => `<span class="in-avatar tono-${t}" title="${n}">${n[0]}</span>`).join('')}</div>
+        <p class="in-sub">Aquí van a estar las tareas de Joss, Val y Steph: una escribe la tarea, se la asigna a otra y la marca cuando está hecha.</p>
+        <p class="in-pronto">Llega en la fase 2</p>
+        ${equipo.length ? `<p class="in-sub in-chico">Con acceso: ${esc(equipo.join(', '))}</p>` : ''}
+      </section>
+    </div>
 
+    <div class="in-grilla in-abajo">
       <section class="tarjeta in-sedes" style="--i:4" aria-labelledby="t-sedes">
         <h2 id="t-sedes" class="in-titulo">Atletas por sede y modalidad</h2>
         <p class="in-sub">Sin contar las anuladas. Toque una sede para ver sus matrículas.</p>
@@ -467,24 +496,7 @@ export function moduloInicio(matriculas, { yo, cargando, administradoras, ui }) 
           competitiva: vivas.filter((m) => m.sede === s && m.modalidad === 'competitiva').length,
         })))}
       </section>
-
-      <section class="tarjeta in-tareas" style="--i:5" aria-labelledby="t-tareas">
-        <h2 id="t-tareas" class="in-titulo">Tareas</h2>
-        <div class="in-equipo">${AVATARES.map(([n, t]) => `<span class="in-avatar tono-${t}" title="${n}">${n[0]}</span>`).join('')}</div>
-        <p class="in-sub">Aquí van a estar las tareas de Joss, Val y Steph: una escribe la tarea, se la asigna a otra y la marca cuando está hecha.</p>
-        <p class="in-pronto">Llega en la fase 2</p>
-        ${equipo.length ? `<p class="in-sub in-chico">Con acceso: ${esc(equipo.join(', '))}</p>` : ''}
-      </section>
-
-      <section class="tarjeta in-cuenta" style="--i:6" aria-labelledby="t-cuenta">
-        <h2 id="t-cuenta" class="in-titulo">Para tener en cuenta</h2>
-        <p class="in-sub">De las matrículas que no están anuladas.</p>
-        <ul class="in-avisos">
-          <li class="${edades ? 'ojo' : ''}"><span aria-hidden="true">⚠️</span><b>${edades}</b><span>con una edad que no calza con su grupo (salen marcadas en las listas)</span></li>
-          <li><span aria-hidden="true">✚</span><b>${salud}</b><span>con alguna condición de salud o lesión</span></li>
-          <li><a href="#/filtrar/sede?fotos=no"><span aria-hidden="true">🚫</span><b>${sinFotos}</b><span>no autorizan fotos</span>${icono('derecha')}</a></li>
-        </ul>
-      </section>
+      ${['san-ramon', 'naranjo'].map((sd, k) => `<section class="tarjeta in-cumples ${SEDES[sd].clase}" style="--i:${5 + k}" aria-labelledby="t-cumples-${sd}">${tarjetaCumples(vivas, sd, ui)}</section>`).join('')}
     </div>
 
     <section class="tarjeta in-cupos" style="--i:7" aria-labelledby="t-cupos">

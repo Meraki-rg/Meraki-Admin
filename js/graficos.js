@@ -160,10 +160,10 @@ export function cupos(grupos) {
   return `<ul class="gr-cupos">${grupos.map((g, i) => {
     const lleno = g.n >= g.cupo;
     return `
-    <li data-tip="${esc(`${g.nombre}: ${g.n} de ${g.cupo} cupos${lleno ? ' (lleno)' : ` (quedan ${g.cupo - g.n})`}`)}">
+    <li><button type="button" class="gr-cupo-fila" data-a="cupoGrupo" data-grupo="${esc(g.id)}" data-tip="${esc(`${g.nombre}: ${g.n} de ${g.cupo} cupos${lleno ? ' (lleno)' : ` (quedan ${g.cupo - g.n})`} · toque para ver el grupo`)}">
       <span class="gr-cupo-nombre">${esc(g.nombre)}</span>
       <span class="gr-cupo-pista"><span style="width:${Math.min(100, (g.n / g.cupo) * 100)}%; --i:${i}; background:${COLOR_MODALIDAD[g.modalidad] ?? UNA_SERIE}"></span></span>
       <span class="gr-cupo-n ${lleno ? 'lleno' : ''}">${lleno ? '● Lleno' : `${g.n} / ${g.cupo}`}</span>
-    </li>`;
+    </button></li>`;
   }).join('')}</ul>`;
 }
