@@ -2,9 +2,13 @@ import { GRUPOS } from './datos/grupos.js';
 
 /*
  * El "Excel oficial": igual a la hoja «INSCRIPCION OFICIAL» que llenaba el formulario de Google.
- * Las mismas 20 columnas y los mismos formatos. Una hoja por sede, de la matrícula más vieja a la
+ * Las mismas 20 columnas y los mismos formatos, y al final las nuevas del formulario 2027 (nacionalidad,
+ * documento, dirección, sangre, mano y centro educativo). Una hoja por sede, de la matrícula más vieja a la
  * más nueva, sin las anuladas.
  */
+
+// las columnas nuevas del formulario 2027, con el mismo nombre que manda la página de matrícula
+const NUEVAS = ['Nacionalidad', 'Tipo de documento', 'Dirección', 'Tipo de sangre', 'Mano predominante', 'Centro educativo'];
 
 export const ENCABEZADOS_OFICIAL = [
   'Marca temporal',
@@ -28,6 +32,8 @@ export const ENCABEZADOS_OFICIAL = [
   'Número de teléfono: (encargado)',
   'Indicar cual o cuales números de teléfono agregar al chat de WhatsApp de la academia:',
   'Columna 20', // sin título en Google: ahí va la autorización de fotos
+  // lo nuevo del formulario 2027 (no estaba en el de Google): va al final para no mover las 20 de siempre
+  ...NUEVAS,
 ];
 
 // Los compromisos que aceptan las familias en el formulario 2027 (Matricula-Meraki/js/data/contenido.js,
@@ -103,6 +109,7 @@ export function filaOficial(m) {
     d['Teléfono encargado(a)'] ?? '',
     WHATSAPP[quienWhats] ?? quienWhats,
     /^s[ií]/i.test(fotos) ? 'Si doy consentimiento.' : /^no/i.test(fotos) ? 'No doy consentimiento.' : fotos,
+    ...NUEVAS.map((k) => d[k] ?? ''),
   ];
 }
 

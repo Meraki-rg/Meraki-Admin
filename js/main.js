@@ -28,7 +28,7 @@ const SOLO_DESCARGA = app.dataset.modo === 'descarga';
 const SECCIONES = [
   ['Pago', ['Código de pago', 'Matrícula', 'Mensualidad', 'Total pagado']],
   ['Grupo', ['Sede', 'Modalidad', 'Modalidad grupal', 'Grupo', 'Nueva o ya entrena', 'Días', 'Cantidad de días', 'Horario']],
-  ['Atleta', ['Atleta', 'Fecha de nacimiento', 'Edad', 'Cédula', 'Enfermedad o condición', 'Lesiones o quebraduras']],
+  ['Atleta', ['Atleta', 'Fecha de nacimiento', 'Edad', 'Nacionalidad', 'Tipo de documento', 'Cédula', 'Dirección', 'Tipo de sangre', 'Mano predominante', 'Centro educativo', 'Enfermedad o condición', 'Lesiones o quebraduras']],
   ['Familia', ['Mamá', 'Teléfono mamá', 'Papá', 'Teléfono papá', 'Encargado(a)', 'Parentesco', 'Teléfono encargado(a)', 'Grupo de WhatsApp']],
   ['Quién matriculó', ['Correo', 'Llena la matrícula', 'Cédula de quien llena', 'Acepta el reglamento', 'Autoriza fotos']],
 ];
