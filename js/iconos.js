@@ -20,6 +20,10 @@ const P = {
   salir: '<path d="M14 4.5h3.5A2.5 2.5 0 0 1 20 7v10a2.5 2.5 0 0 1-2.5 2.5H14M10 16l-4-4 4-4M6 12h10"/>',
   abajo: '<path d="m6 9 6 6 6-6"/>',
   plegar: '<path d="M15 6l-6 6 6 6"/><path d="M5 5v14"/>',
+  promociones: '<path d="M12.5 3.5h6a2 2 0 0 1 2 2v6L12 20a2 2 0 0 1-2.8 0L4 14.8A2 2 0 0 1 4 12z"/><circle cx="16" cy="8" r="1.2"/>',
+  editar: '<path d="M4.5 19.5l1-4.5L16 4.5 19.5 8 9 18.5z"/><path d="M13.5 7 17 10.5"/>',
+  encender: '<path d="M12 3.5v8"/><path d="M7 6.5a7.5 7.5 0 1 0 10 0"/>',
+  mas: '<path d="M12 5v14M5 12h14"/>',
   mover: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
 };
 

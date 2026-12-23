@@ -6,6 +6,7 @@ import {
   BASES, ESTADOS, MODALIDADES, PESTANAS, SEDES, codigoFiltro, filtrar, moduloGrupos, moduloInicio, moduloLista, nombreSede, ventanaGrupo,
 } from './modulos.js';
 import { hojasOficiales } from './oficial.js';
+import { conCuales, cruces, errorPromo, estadoPromo, formularioPromo, mensajeSugerido, moduloPromociones, vistaPrevia } from './promociones.js';
 import { ocupacion } from './propuesta.js';
 import { cambiarClave, desdeEnlace, entrar, recuperar, salir, token, usuario } from './sesion.js';
 import { ErrorApi, backendListo, comoJson, pedir } from './supabase.js';
@@ -18,6 +19,7 @@ import { crearXlsx } from './xlsx.js';
  *   #/filtrar     las confirmadas, con los mismos filtros; desde el detalle se cambian de grupo
  *   #/grupos      las listas oficiales por grupo (Grupos ✓)
  *   #/anuladas    las anuladas
+ *   #/promociones los descuentos por temporada (crear, editar, apagar y encender)
  *   #/bitacora, #/horarios  llegan en las fases 2 y 3
  * descargar.html usa este mismo archivo en modo "solo descargar" (entrar y bajar el Excel oficial).
  */
@@ -26,13 +28,13 @@ const app = document.getElementById('admin');
 // descargar.html: la versión chiquita (entrar y bajar el Excel oficial, nada más)
 const SOLO_DESCARGA = app.dataset.modo === 'descarga';
 const SECCIONES = [
-  ['Pago', ['Código de pago', 'Matrícula', 'Mensualidad', 'Total pagado']],
+  ['Pago', ['Código de pago', 'Matrícula', 'Mensualidad', 'Promoción', 'Descuento', 'Total pagado']],
   ['Grupo', ['Sede', 'Modalidad', 'Modalidad grupal', 'Grupo', 'Nueva o ya entrena', 'Días', 'Cantidad de días', 'Horario']],
   ['Atleta', ['Atleta', 'Fecha de nacimiento', 'Edad', 'Nacionalidad', 'Tipo de documento', 'Cédula', 'Dirección', 'Tipo de sangre', 'Mano predominante', 'Centro educativo', 'Enfermedad o condición', 'Lesiones o quebraduras']],
   ['Familia', ['Mamá', 'Teléfono mamá', 'Papá', 'Teléfono papá', 'Encargado(a)', 'Parentesco', 'Teléfono encargado(a)', 'Grupo de WhatsApp']],
   ['Quién matriculó', ['Correo', 'Llena la matrícula', 'Cédula de quien llena', 'Acepta el reglamento', 'Autoriza fotos']],
 ];
-const DINERO = new Set(['Matrícula', 'Mensualidad', 'Total pagado']);
+const DINERO = new Set(['Matrícula', 'Mensualidad', 'Descuento', 'Total pagado']);
 const FILTRO_VACIO = { sede: '', modalidad: '', grupo: '', estado: '', fotos: '', q: '' };
 const TABLET = matchMedia('(min-width: 761px) and (max-width: 1100px)');
 
@@ -46,6 +48,7 @@ const estado = {
   // lo que se escogió en el inicio: estado de la dona, escala de las líneas, día abierto, cumpleaños
   inicio: { serie: '', escala: 'dias', dia: '', cumples: {}, rango: {}, menuCumples: '', animarLinea: false },
   grupoSolo: '', // Grupos ✓: ver solo un grupo
+  promos: { lista: null, error: '', avisoEn: null }, // Promociones: se cargan al entrar al módulo
   cambio: false, // el filtro acaba de cambiar (las etiquetas y la lista lo marcan)
   cargando: false,
   ultimaCarga: 0,
@@ -182,10 +185,11 @@ const MENU = [
   { mod: 'filtrar', texto: 'Filtrar', icono: 'filtro', sub: true },
   { mod: 'grupos', texto: 'Grupos ✓', icono: 'grupos' },
   { mod: 'anuladas', texto: 'Anuladas', icono: 'anuladas', sub: true },
+  { mod: 'promociones', texto: 'Promociones', icono: 'promociones' },
   { mod: 'bitacora', texto: 'Bitácora', icono: 'bitacora', pronto: true },
   { mod: 'horarios', texto: 'Horarios', icono: 'horarios', pronto: true },
 ];
-const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', bitacora: 'Bitácora', horarios: 'Horarios' };
+const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', promociones: 'Promociones', bitacora: 'Bitácora', horarios: 'Horarios' };
 
 /** "#/filtrar/grupo?sede=naranjo" → { mod: 'filtrar', tab: 'grupo', params }. */
 function leerRuta() {
@@ -223,6 +227,7 @@ function pintarPanel() {
       </div>
     </div>
     <dialog class="ad-detalle" data-detalle aria-labelledby="ad-detalle-titulo"></dialog>
+    <dialog class="ad-detalle pr-ventana" data-promo aria-labelledby="t-promo"></dialog>
     <dialog class="ad-mini ad-grupo-ventana" data-ventana-grupo aria-labelledby="t-grupo"></dialog>
     <dialog class="ad-mini" data-rango aria-labelledby="t-rango">
       <form data-form="rango" novalidate>
@@ -296,6 +301,8 @@ function pintarRuta({ conservarFoco = false } = {}) {
     estado.cambio = false;
   } else if (mod === 'grupos') {
     html = moduloGrupos(estado.matriculas, params.get('sede'), estado.grupoSolo);
+  } else if (mod === 'promociones') {
+    html = moduloPromociones(estado.promos, estado.administradoras);
   } else {
     html = moduloPronto(mod);
   }
@@ -347,6 +354,7 @@ function irA(hash) {
 window.addEventListener('hashchange', () => {
   if (!app.querySelector('#contenido')) return;
   app.querySelector('[data-ventana-grupo][open]')?.close();
+  app.querySelector('[data-promo][open]')?.close();
   const antes = estado.ruta;
   estado.ruta = leerRuta();
   if (antes.mod !== estado.ruta.mod || antes.params.get('sede') !== estado.ruta.params.get('sede')) estado.grupoSolo = '';
@@ -355,8 +363,10 @@ window.addEventListener('hashchange', () => {
   aplicarParams();
   estado.pasos = estado.ruta.mod === 'inicio' ? 0 : estado.pasos + 1;
   cerrarMenu();
+  estado.promos.avisoEn = null;
   pintarRuta();
   if (antes.mod !== estado.ruta.mod) {
+    if (estado.ruta.mod === 'promociones') cargarPromos();
     window.scrollTo({ top: 0 });
     app.querySelector('#contenido')?.focus({ preventScroll: true });
   }
@@ -529,6 +539,89 @@ async function cargar() {
   }
 }
 
+// ── promociones ────────────────────────────────────────────────────────────────────────────
+async function cargarPromos() {
+  const p = estado.promos;
+  p.error = '';
+  try {
+    p.lista = await api('/rest/v1/promociones?select=*&order=desde.desc');
+  } catch (e) {
+    p.error = e.message;
+    if (usuario() && p.lista) aviso(`No se pudieron actualizar las promociones: ${e.message}`, 'error');
+  }
+  if (estado.ruta.mod === 'promociones') pintarRuta();
+}
+
+/** Crea (sin id) o cambia una promoción. Si la base no la deja por un cruce, dice con cuál. */
+async function guardarPromo(id, cambios) {
+  try {
+    const [p] = await api(`/rest/v1/promociones?${id ? `id=eq.${id}&` : ''}select=*`, {
+      metodo: id ? 'PATCH' : 'POST', encabezados: { ...comoJson, Prefer: 'return=representation' }, cuerpo: JSON.stringify(cambios),
+    });
+    if (!p) throw new Error('No se encontró la promoción.');
+    const { lista } = estado.promos;
+    const i = lista.findIndex((x) => x.id === p.id);
+    if (i >= 0) lista[i] = p;
+    else lista.push(p);
+    estado.promos.avisoEn = null;
+    return p;
+  } catch (e) {
+    if (e.codigo !== '23P01') throw e;
+    // otra administradora guardó una con esas fechas mientras tanto: se trae la lista para poder nombrarla
+    await cargarPromos();
+    const otras = cruces(estado.promos.lista, { ...estado.promos.lista.find((x) => x.id === id), ...cambios });
+    throw new Error(`Las fechas se cruzan con ${otras.length ? conCuales(otras) : 'otra promoción'}. Cambie las fechas o apague la otra promoción.`);
+  }
+}
+
+function abrirPromo(p) {
+  const dlg = app.querySelector('[data-promo]');
+  dlg.innerHTML = formularioPromo(p, estado.promos.lista);
+  dlg.dataset.id = p?.id ?? '';
+  // mientras el mensaje sea el sugerido, se va actualizando solo; si lo cambian, ya no se toca
+  dlg.dataset.sugerido = p && p.mensaje !== mensajeSugerido(p) ? '' : '1';
+  dlg.showModal();
+  dlg.scrollTop = 0;
+  dlg.querySelector('[name=nombre]').focus();
+}
+
+/** Lo que hay escrito en el formulario (con el id y si está apagada, cuando se edita). */
+function datosPromo(form) {
+  const { id } = form.closest('dialog').dataset;
+  const guardada = estado.promos.lista.find((x) => x.id === id);
+  return { ...Object.fromEntries(new FormData(form)), id, apagada: guardada?.apagada ?? false };
+}
+
+function alLlenarPromo(form, campo) {
+  const dlg = form.closest('dialog');
+  let p = datosPromo(form);
+  if (campo === 'mensaje') {
+    dlg.dataset.sugerido = !p.mensaje.trim() || p.mensaje === mensajeSugerido(p) ? '1' : '';
+  } else if (dlg.dataset.sugerido) {
+    form.elements.mensaje.value = mensajeSugerido(p);
+    p = datosPromo(form);
+  }
+  errorDe(form, '');
+  form.querySelector('[data-previa]').innerHTML = vistaPrevia(p, estado.promos.lista);
+}
+
+/** Apaga o enciende; si no se puede, el porqué queda escrito en la fila. */
+async function ponerApagada(b, apagada) {
+  const p = estado.promos.lista.find((x) => x.id === b.dataset.id);
+  if (!p) return;
+  const otras = apagada ? [] : cruces(estado.promos.lista, p);
+  b.disabled = true;
+  try {
+    if (otras.length) throw new Error(`No se puede encender: las fechas se cruzan con ${conCuales(otras)}. Edite las fechas o apague la otra promoción.`);
+    const nueva = await guardarPromo(p.id, { apagada });
+    aviso(apagada ? `«${nueva.nombre}» quedó apagada.`
+      : `«${nueva.nombre}» está encendida${{ activa: ' y activa hoy', programada: ': empieza sola en su fecha', terminada: ', pero sus fechas ya pasaron' }[estadoPromo(nueva)]}.`);
+  } catch (e) {
+    estado.promos.avisoEn = { id: p.id, texto: e.message };
+  }
+  if (estado.ruta.mod === 'promociones') pintarRuta();
+}
+
 async function arrancarPanel() {
   try {
     const admins = await api('/rest/v1/administradoras?select=user_id,nombre');
@@ -543,6 +636,7 @@ async function arrancarPanel() {
   estado.ruta = leerRuta();
   aplicarParams();
   pintarPanel();
+  if (estado.ruta.mod === 'promociones') cargarPromos();
   await cargar();
 }
 
@@ -624,6 +718,16 @@ app.addEventListener('submit', async (e) => {
       await cambiarClave(d.clave);
       aviso('Contraseña guardada.');
       await arrancarPanel();
+    } else if (form.dataset.form === 'promo') {
+      const p = datosPromo(form);
+      const falta = errorPromo(p, estado.promos.lista);
+      if (falta) throw new Error(falta);
+      const guardada = await guardarPromo(p.id, {
+        nombre: p.nombre.trim(), mensaje: p.mensaje.trim(), porcentaje: +p.porcentaje, aplica_a: p.aplica_a, desde: p.desde, hasta: p.hasta,
+      });
+      form.closest('dialog').close();
+      aviso(p.id ? `Cambios guardados en «${guardada.nombre}».` : `«${guardada.nombre}» quedó creada.`);
+      pintarRuta();
     }
   } catch (err) {
     if (form.isConnected) {
@@ -648,6 +752,7 @@ const acciones = {
   async salir() {
     await salir();
     estado.matriculas = [];
+    estado.promos = { lista: null, error: '', avisoEn: null };
     estado.animado = false;
     estado.filtro = { ...FILTRO_VACIO };
     pintarEntrar();
@@ -795,6 +900,29 @@ const acciones = {
       aviso(`No se pudo mover: ${e.message}`, 'error');
     }
   },
+  // ── promociones ──
+  cargarPromos,
+  crearPromo: () => abrirPromo(null),
+  editarPromo(b) {
+    const p = estado.promos.lista.find((x) => x.id === b.dataset.id);
+    if (p) abrirPromo(p);
+  },
+  cerrarPromo: () => app.querySelector('[data-promo]')?.close(),
+  sugerirMensaje(b) {
+    const form = b.closest('form');
+    const texto = mensajeSugerido(datosPromo(form));
+    if (!texto) return errorDe(form, 'Escriba primero el nombre de la promoción.');
+    form.elements.mensaje.value = texto;
+    alLlenarPromo(form, 'mensaje');
+  },
+  apagarPromo(b) {
+    // igual que Anular: el botón pide que lo toquen otra vez para confirmar
+    if (b.dataset.seguro) return ponerApagada(b, true);
+    b.dataset.seguro = '1';
+    b.textContent = '¿Seguro? Tocar otra vez para apagar';
+    setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.seguro; b.innerHTML = `${icono('encender')} Apagar`; } }, 4000);
+  },
+  encenderPromo: (b) => ponerApagada(b, false),
   async guardarNota(b) {
     const nota = app.querySelector('[data-nota]').value.trim();
     b.disabled = true;
@@ -841,6 +969,8 @@ app.addEventListener('close', (e) => {
 
 let tBuscar = 0;
 app.addEventListener('input', (e) => {
+  const promo = e.target.closest('[data-form=promo]');
+  if (promo) return alLlenarPromo(promo, e.target.name);
   const k = e.target.dataset.filtro;
   if (!k) return;
   estado.filtro[k] = e.target.value;
@@ -882,7 +1012,10 @@ app.addEventListener('focusout', () => { tip.hidden = true; });
 
 // al volver a la pestaña, trae lo nuevo (si pasó más de un minuto)
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && app.querySelector('#contenido') && Date.now() - estado.ultimaCarga > 60000) cargar();
+  if (document.visibilityState === 'visible' && app.querySelector('#contenido') && Date.now() - estado.ultimaCarga > 60000) {
+    cargar();
+    if (estado.ruta.mod === 'promociones') cargarPromos();
+  }
 });
 
 // ── arrancar ───────────────────────────────────────────────────────────────────────────────
