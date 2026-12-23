@@ -44,7 +44,6 @@ const COMPROMISOS = [
   'Soy consciente de cómo debe ir la atleta a sus clases y qué debe llevar.',
   'Me comprometo a llevar a la atleta a tiempo y sin falta a sus entrenamientos.',
   'Leí y comprendí el reglamento y el código ético, y soy consciente de que si los incumplimos no podremos asistir más a la academia.',
-  'Me comprometo a llevar la hoja de aceptación firmada a la academia en un plazo no mayor a 15 días, después del inicio de los entrenamientos.',
 ];
 
 const WHATSAPP = { 'Mamá': 'Madre', 'Papá': 'Padre', 'Encargado(a)': 'Encargado' };
@@ -86,7 +85,9 @@ export function grupoOficial(m) {
 export function filaOficial(m) {
   const d = m.datos ?? {};
   const fotos = String(d['Autoriza fotos'] ?? '');
-  const quienWhats = String(d['Grupo de WhatsApp'] ?? '').split(':')[0].trim();
+  // 1 o 2 personas por atleta: "Mamá: Ana (8888-8888); Papá: Luis (7777-7777)" → "Madre, Padre"
+  const quienWhats = String(d['Grupo de WhatsApp'] ?? '').split(';').map((p) => p.split(':')[0].trim()).filter(Boolean)
+    .map((w) => WHATSAPP[w] ?? w).join(', ');
   return [
     marcaTemporal(m.creada_en),
     d.Correo ?? m.correo ?? '',
@@ -107,7 +108,7 @@ export function filaOficial(m) {
     d['Encargado(a)'] ?? '',
     d.Parentesco ?? '',
     d['Teléfono encargado(a)'] ?? '',
-    WHATSAPP[quienWhats] ?? quienWhats,
+    quienWhats,
     /^s[ií]/i.test(fotos) ? 'Si doy consentimiento.' : /^no/i.test(fotos) ? 'No doy consentimiento.' : fotos,
     ...NUEVAS.map((k) => d[k] ?? ''),
   ];
