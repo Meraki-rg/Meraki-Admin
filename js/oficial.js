@@ -43,7 +43,7 @@ const COMPROMISOS = [
   'Me queda claro que los días feriados no hay clase, y las fechas de salida y entrada de vacaciones.',
   'Soy consciente de cómo debe ir la atleta a sus clases y qué debe llevar.',
   'Me comprometo a llevar a la atleta a tiempo y sin falta a sus entrenamientos.',
-  'Leí y comprendí el reglamento y el código ético, y soy consciente de que si los incumplimos no podremos asistir más a la academia.',
+  'Leí y comprendí el Reglamento Meraki 2027, que incluye las normas de ética y convivencia, y soy consciente de que si lo incumplimos no podremos asistir más a la academia.',
 ];
 
 const WHATSAPP = { 'Mamá': 'Madre', 'Papá': 'Padre', 'Encargado(a)': 'Encargado' };
