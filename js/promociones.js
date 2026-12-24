@@ -1,8 +1,11 @@
+import { pestanaCodigos } from './codigos.js';
 import { crc, esc } from './formato.js';
+import { tarjetaBeca } from './hermanas.js';
 import { icono } from './iconos.js';
 
 /*
- * El HTML del módulo Promociones (descuentos por temporada) y sus reglas: el estado que sale de las
+ * El HTML del módulo Promociones y becas (tres pestañas: las promociones por temporada, la beca de
+ * hermanas de hermanas.js y las becas con código de codigos.js) y las reglas de las promociones: el estado que sale de las
  * fechas, los cruces y el mensaje sugerido. Funciones puras, igual que modulos.js; main.js las pinta,
  * guarda y maneja los toques. Lo que de verdad impide los cruces es la base de datos
  * (20261223000000_promociones.sql en Matricula-Meraki); aquí se avisa antes, con el nombre de la otra.
@@ -92,13 +95,19 @@ function destacada(lista) {
     </section>`;
 }
 
-/** ui: { lista (null si no ha cargado), error, avisoEn: { id, texto } }. */
-export function moduloPromociones({ lista, error, avisoEn }, administradoras) {
+const PESTANAS = { promos: 'Para todas', hermanas: 'Hermanas', codigos: 'Con código' };
+
+/** ui: { pestana, lista (null si no ha cargado), error, avisoEn: { id, texto }, beca (la de hermanas), codigos }. */
+export function moduloPromociones({ pestana, lista, error, avisoEn, beca, codigos }, administradoras, matriculas) {
   let cuerpo;
   if (!lista) {
     cuerpo = error
       ? `<div class="ad-vacio" role="alert"><b>No se pudieron cargar las promociones</b><br>${esc(error)}<br><br><button class="btn ghost btn-chico" type="button" data-a="cargarPromos">${icono('cambiar')} Reintentar</button></div>`
       : '<p class="ad-vacio">Cargando promociones…</p>';
+  } else if (pestana === 'hermanas') {
+    cuerpo = tarjetaBeca(beca) || '<p class="ad-vacio" role="alert">No se pudo cargar la beca de hermanas. Vuelva a entrar en un ratito.</p>';
+  } else if (pestana === 'codigos') {
+    cuerpo = pestanaCodigos(codigos, { matriculas, administradoras, avisoEn });
   } else {
     const orden = [...lista].sort((a, b) => {
       const [ea, eb] = [estadoPromo(a), estadoPromo(b)];
@@ -129,9 +138,12 @@ export function moduloPromociones({ lista, error, avisoEn }, administradoras) {
   }
   return `
     <header class="md-cabeza">
-      <div><h1>Promociones</h1><p>Descuentos por temporada para las familias. Cada una empieza y termina sola, según sus fechas.</p></div>
-      ${lista?.some((p) => estadoPromo(p) === 'activa') ? `<div class="ad-botones"><button class="btn btn-chico" type="button" data-a="crearPromo">${icono('mas')} Crear promoción</button></div>` : ''}
+      <div><h1>Promociones y becas</h1><p>Los descuentos de la matrícula: para todas las familias, para hermanas y con código.</p></div>
+      ${pestana === 'promos' && lista?.some((p) => estadoPromo(p) === 'activa') ? `<div class="ad-botones"><button class="btn btn-chico" type="button" data-a="crearPromo">${icono('mas')} Crear promoción</button></div>` : ''}
     </header>
+    <div class="cd-pestanas" role="group" aria-label="Tipo de descuento">
+      ${Object.entries(PESTANAS).map(([k, t]) => `<button type="button" data-a="pestanaPromo" data-pestana="${k}" aria-pressed="${pestana === k}">${t}</button>`).join('')}
+    </div>
     ${cuerpo}`;
 }
 

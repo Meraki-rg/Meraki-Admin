@@ -1,6 +1,7 @@
 import { GRUPOS } from './datos/grupos.js';
 import { crc, esc } from './formato.js';
 import { COLOR_ESTADO, cifra, cupos, dona, lineas, porDia, sedesModalidad } from './graficos.js';
+import { chipHermanas } from './hermanas.js';
 import { icono } from './iconos.js';
 import { avisosHtml, edad, edadesGrupo, horarioGrupo, ocupacion, ordenSedes, secciones, vistaGrupos } from './propuesta.js';
 
@@ -191,7 +192,7 @@ export function filas(lista) {
     const quien = d['Mamá'] || d['Papá'] || d['Encargado(a)'] || d['Llena la matrícula'] || '';
     return `
       <button class="ad-fila ${m.estado}" type="button" data-a="abrir" data-id="${esc(m.id)}" style="--i:${Math.min(i, 12)}">
-        <span class="ad-atleta"><b>${esc(m.atleta)}</b><small>${fecha(m.creada_en)} · ${esc(m.codigo_pago)}</small>${avisosHtml(m)}</span>
+        <span class="ad-atleta"><b>${esc(m.atleta)}</b><small>${fecha(m.creada_en)} · ${esc(m.codigo_pago)}</small>${chipHermanas(m)}${avisosHtml(m)}</span>
         <span class="ad-grupo"><b>${esc(nombreGrupo(m))}</b><small>${esc(nombreSede(m))} · ${esc(nombreModalidad(m))}</small></span>
         <span class="ad-contacto"><b>${esc(quien)}</b><small>${esc(m.correo)}</small></span>
         <span class="ad-total">${m.total != null ? crc(m.total) : ''}</span>

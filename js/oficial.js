@@ -120,7 +120,7 @@ export function filaOficial(m) {
  */
 export function hojasOficiales(matriculas, nombreSede) {
   const vivas = matriculas.filter((m) => m.estado !== 'anulada')
-    .sort((a, b) => new Date(a.creada_en) - new Date(b.creada_en));
+    .sort((a, b) => new Date(a.creada_en) - new Date(b.creada_en) || (a.hermana_n ?? 1) - (b.hermana_n ?? 1));
   const ordenSede = [...new Set(GRUPOS.map((g) => g.sede))];
   const sedes = [...new Set(vivas.map((m) => m.sede))]
     .sort((a, b) => (ordenSede.indexOf(a) + 1 || 99) - (ordenSede.indexOf(b) + 1 || 99));

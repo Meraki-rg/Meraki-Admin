@@ -1,6 +1,8 @@
 import { SUPABASE } from './config.js';
 import { DIAS, GRUPOS } from './datos/grupos.js';
+import { codigoAlAzar, datosParaGuardar, errorCodigo, formularioCodigo, mensajeCodigo } from './codigos.js';
 import { crc, esc } from './formato.js';
+import { cuadroHermanas } from './hermanas.js';
 import { icono } from './iconos.js';
 import {
   BASES, ESTADOS, MODALIDADES, PESTANAS, SEDES, codigoFiltro, filtrar, moduloGrupos, moduloInicio, moduloLista, nombreSede, ventanaGrupo,
@@ -19,7 +21,7 @@ import { crearXlsx } from './xlsx.js';
  *   #/filtrar     las confirmadas, con los mismos filtros; desde el detalle se cambian de grupo
  *   #/grupos      las listas oficiales por grupo (Grupos ✓)
  *   #/anuladas    las anuladas
- *   #/promociones los descuentos por temporada (crear, editar, apagar y encender)
+ *   #/promociones promociones por temporada, beca de hermanas y becas con código (crear, editar, apagar y encender)
  *   #/bitacora, #/horarios  llegan en las fases 2 y 3
  * descargar.html usa este mismo archivo en modo "solo descargar" (entrar y bajar el Excel oficial).
  */
@@ -28,7 +30,7 @@ const app = document.getElementById('admin');
 // descargar.html: la versión chiquita (entrar y bajar el Excel oficial, nada más)
 const SOLO_DESCARGA = app.dataset.modo === 'descarga';
 const SECCIONES = [
-  ['Pago', ['Código de pago', 'Matrícula', 'Mensualidad', 'Promoción', 'Descuento', 'Total pagado']],
+  ['Pago', ['Código de pago', 'Matrícula', 'Mensualidad', 'Promoción', 'Código', 'Descuento', 'Total pagado']],
   ['Grupo', ['Sede', 'Modalidad', 'Modalidad grupal', 'Grupo', 'Nueva o ya entrena', 'Días', 'Cantidad de días', 'Horario']],
   ['Atleta', ['Atleta', 'Fecha de nacimiento', 'Edad', 'Nacionalidad', 'Tipo de documento', 'Cédula', 'Dirección', 'Tipo de sangre', 'Mano predominante', 'Centro educativo', 'Enfermedad o condición', 'Lesiones o quebraduras']],
   ['Familia', ['Mamá', 'Teléfono mamá', 'Papá', 'Teléfono papá', 'Encargado(a)', 'Parentesco', 'Teléfono encargado(a)', 'Grupo de WhatsApp']],
@@ -48,7 +50,7 @@ const estado = {
   // lo que se escogió en el inicio: estado de la dona, escala de las líneas, día abierto, cumpleaños
   inicio: { serie: '', escala: 'dias', dia: '', cumples: {}, rango: {}, menuCumples: '', animarLinea: false },
   grupoSolo: '', // Grupos ✓: ver solo un grupo
-  promos: { lista: null, error: '', avisoEn: null }, // Promociones: se cargan al entrar al módulo
+  promos: { pestana: 'promos', lista: null, error: '', avisoEn: null }, // Promociones: se cargan al entrar al módulo
   cambio: false, // el filtro acaba de cambiar (las etiquetas y la lista lo marcan)
   cargando: false,
   ultimaCarga: 0,
@@ -189,7 +191,7 @@ const MENU = [
   { mod: 'bitacora', texto: 'Bitácora', icono: 'bitacora', pronto: true },
   { mod: 'horarios', texto: 'Horarios', icono: 'horarios', pronto: true },
 ];
-const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', promociones: 'Promociones', bitacora: 'Bitácora', horarios: 'Horarios' };
+const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', promociones: 'Promociones y becas', bitacora: 'Bitácora', horarios: 'Horarios' };
 
 /** "#/filtrar/grupo?sede=naranjo" → { mod: 'filtrar', tab: 'grupo', params }. */
 function leerRuta() {
@@ -302,7 +304,7 @@ function pintarRuta({ conservarFoco = false } = {}) {
   } else if (mod === 'grupos') {
     html = moduloGrupos(estado.matriculas, params.get('sede'), estado.grupoSolo);
   } else if (mod === 'promociones') {
-    html = moduloPromociones(estado.promos, estado.administradoras);
+    html = moduloPromociones(estado.promos, estado.administradoras, estado.matriculas);
   } else {
     html = moduloPronto(mod);
   }
@@ -436,6 +438,7 @@ function pintarDetalle(m) {
     </header>
     <div class="ad-detalle-cuerpo">
       <div class="ad-columna">
+        ${cuadroHermanas(estado.matriculas, m)}
         <section class="ad-comprobante" data-comprobante><h3>Comprobante del SINPE</h3><p class="ad-pista">Cargando…</p></section>
         <section class="ad-acciones">
           <h3>Revisión</h3>
@@ -544,7 +547,12 @@ async function cargarPromos() {
   const p = estado.promos;
   p.error = '';
   try {
-    p.lista = await api('/rest/v1/promociones?select=*&order=desde.desc');
+    // la beca de hermanas y los códigos van aparte: si no se pueden leer, las promociones se ven igual
+    [p.lista, p.beca, p.codigos] = await Promise.all([
+      api('/rest/v1/promociones?select=*&order=desde.desc'),
+      api('/rest/v1/beca_hermanas?select=porcentaje,desde_la').then((r) => r?.[0] ?? null, () => null),
+      api('/rest/v1/codigos?select=*&order=creada_en.desc').catch(() => null),
+    ]);
   } catch (e) {
     p.error = e.message;
     if (usuario() && p.lista) aviso(`No se pudieron actualizar las promociones: ${e.message}`, 'error');
@@ -618,6 +626,46 @@ async function ponerApagada(b, apagada) {
       : `«${nueva.nombre}» está encendida${{ activa: ' y activa hoy', programada: ': empieza sola en su fecha', terminada: ', pero sus fechas ya pasaron' }[estadoPromo(nueva)]}.`);
   } catch (e) {
     estado.promos.avisoEn = { id: p.id, texto: e.message };
+  }
+  if (estado.ruta.mod === 'promociones') pintarRuta();
+}
+
+// ── becas y ofertas con código ─────────────────────────────────────────────────────────────
+const codigoDe = (b) => estado.promos.codigos?.find((x) => x.id === b.dataset.id);
+
+/** Crea (sin id) o cambia un código. */
+async function guardarCodigo(id, cambios) {
+  try {
+    const [c] = await api(`/rest/v1/codigos?${id ? `id=eq.${id}&` : ''}select=*`, {
+      metodo: id ? 'PATCH' : 'POST', encabezados: { ...comoJson, Prefer: 'return=representation' }, cuerpo: JSON.stringify(cambios),
+    });
+    if (!c) throw new Error('No se encontró el código.');
+    estado.promos.codigos = [c, ...estado.promos.codigos.filter((x) => x.id !== c.id)];
+    estado.promos.avisoEn = null;
+    return c;
+  } catch (e) {
+    if (e.codigo === '23505') throw new Error('Ese código ya existe. Escoja otro.');
+    throw e;
+  }
+}
+
+function abrirCodigo(c) {
+  const dlg = app.querySelector('[data-promo]');
+  dlg.innerHTML = formularioCodigo(c);
+  dlg.dataset.id = c?.id ?? '';
+  dlg.showModal();
+  dlg.scrollTop = 0;
+  dlg.querySelector('[name=nombre]').focus();
+}
+
+async function ponerCodigoApagado(b, apagada) {
+  const { id } = b.dataset;
+  b.disabled = true;
+  try {
+    const c = await guardarCodigo(id, { apagada });
+    aviso(apagada ? `El código ${c.codigo} quedó apagado.` : `El código ${c.codigo} está encendido.`);
+  } catch (e) {
+    estado.promos.avisoEn = { id, texto: e.message };
   }
   if (estado.ruta.mod === 'promociones') pintarRuta();
 }
@@ -728,6 +776,23 @@ app.addEventListener('submit', async (e) => {
       form.closest('dialog').close();
       aviso(p.id ? `Cambios guardados en «${guardada.nombre}».` : `«${guardada.nombre}» quedó creada.`);
       pintarRuta();
+    } else if (form.dataset.form === 'codigo') {
+      const { id } = form.closest('dialog').dataset;
+      const falta = errorCodigo(d, estado.promos.codigos, id);
+      if (falta) throw new Error(falta);
+      const c = await guardarCodigo(id, datosParaGuardar(d));
+      form.closest('dialog').close();
+      aviso(id ? `Cambios guardados en ${c.codigo}.` : `El código ${c.codigo} quedó listo para usarse.`);
+      pintarRuta();
+    } else if (form.dataset.form === 'beca') {
+      if (!/^\d{1,3}$/.test(d.porcentaje) || +d.porcentaje > 100) throw new Error('El porcentaje tiene que ser un número entero de 0 a 100.');
+      const [b] = await api('/rest/v1/beca_hermanas?unica=is.true&select=porcentaje,desde_la', {
+        metodo: 'PATCH', encabezados: { ...comoJson, Prefer: 'return=representation' }, cuerpo: JSON.stringify({ porcentaje: +d.porcentaje, desde_la: +d.desde_la }),
+      });
+      if (!b) throw new Error('No se pudo guardar la beca.');
+      estado.promos.beca = b;
+      aviso(b.porcentaje ? `Listo: la beca de hermanas es del ${b.porcentaje}%.` : 'Listo: ya no se da la beca de hermanas.');
+      pintarRuta();
     }
   } catch (err) {
     if (form.isConnected) {
@@ -752,7 +817,7 @@ const acciones = {
   async salir() {
     await salir();
     estado.matriculas = [];
-    estado.promos = { lista: null, error: '', avisoEn: null };
+    estado.promos = { pestana: 'promos', lista: null, error: '', avisoEn: null };
     estado.animado = false;
     estado.filtro = { ...FILTRO_VACIO };
     pintarEntrar();
@@ -867,6 +932,23 @@ const acciones = {
       aviso(`No se pudo guardar: ${e.message}`, 'error');
     }
   },
+  /** Sí o no son hermanas: queda anotado en todas las que se matricularon juntas. */
+  async revisarHermanas(b) {
+    const m = estado.matriculas.find((x) => x.id === estado.abierta);
+    b.disabled = true;
+    try {
+      const cambiadas = await api(`/rest/v1/matriculas?familia=eq.${m.familia}&select=*`, {
+        metodo: 'PATCH', encabezados: { ...comoJson, Prefer: 'return=representation' }, cuerpo: JSON.stringify({ beca_estado: b.dataset.estado }),
+      });
+      estado.matriculas = estado.matriculas.map((x) => cambiadas.find((c) => c.id === x.id) ?? x);
+      aviso(b.dataset.estado === 'aprobada' ? 'Beca de hermanas aprobada.' : 'Anotado: no son hermanas.');
+      pintarRuta();
+      pintarDetalle(estado.matriculas.find((x) => x.id === m.id));
+    } catch (e) {
+      b.disabled = false;
+      aviso(`No se pudo guardar: ${e.message}`, 'error');
+    }
+  },
   anular(b) {
     // sin ventanita del navegador: el botón pide que lo toquen otra vez para confirmar
     // (dataset es de solo lectura: no se puede reemplazar, solo cambiar sus claves)
@@ -923,6 +1005,33 @@ const acciones = {
     setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.seguro; b.innerHTML = `${icono('encender')} Apagar`; } }, 4000);
   },
   encenderPromo: (b) => ponerApagada(b, false),
+  pestanaPromo(b) {
+    estado.promos.pestana = b.dataset.pestana;
+    estado.promos.avisoEn = null;
+    pintarRuta();
+    app.querySelector(`[data-pestana="${estado.promos.pestana}"]`)?.focus({ preventScroll: true });
+  },
+  crearCodigo: () => abrirCodigo(null),
+  editarCodigo(b) {
+    const c = codigoDe(b);
+    if (c) abrirCodigo(c);
+  },
+  codigoAlAzar(b) {
+    b.closest('form').elements.codigo.value = codigoAlAzar();
+  },
+  copiarCodigo(b) {
+    navigator.clipboard.writeText(mensajeCodigo(codigoDe(b))).then(
+      () => aviso('Mensaje copiado: péguelo en el WhatsApp de la familia.'),
+      () => aviso('No se pudo copiar el mensaje.', 'error'),
+    );
+  },
+  apagarCodigo(b) {
+    if (b.dataset.seguro) return ponerCodigoApagado(b, true);
+    b.dataset.seguro = '1';
+    b.textContent = '¿Seguro? Tocar otra vez para apagar';
+    setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.seguro; b.innerHTML = `${icono('encender')} Apagar`; } }, 4000);
+  },
+  encenderCodigo: (b) => ponerCodigoApagado(b, false),
   async guardarNota(b) {
     const nota = app.querySelector('[data-nota]').value.trim();
     b.disabled = true;
