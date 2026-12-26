@@ -32,10 +32,11 @@ const SOLO_DESCARGA = app.dataset.modo === 'descarga';
 const SECCIONES = [
   ['Pago', ['Código de pago', 'Matrícula', 'Mensualidad', 'Promoción', 'Código', 'Descuento', 'Total pagado']],
   ['Grupo', ['Sede', 'Modalidad', 'Modalidad grupal', 'Grupo', 'Nueva o ya entrena', 'Días', 'Cantidad de días', 'Horario']],
-  ['Atleta', ['Atleta', 'Fecha de nacimiento', 'Edad', 'Nacionalidad', 'Tipo de documento', 'Cédula', 'Dirección', 'Tipo de sangre', 'Mano predominante', 'Centro educativo', 'Enfermedad o condición', 'Lesiones o quebraduras']],
+  ['Atleta', ['Atleta', 'Fecha de nacimiento', 'Edad', 'Nacionalidad', 'Tipo de documento', 'Cédula', 'Dirección', 'Dirección exacta', 'Tipo de sangre', 'Mano predominante', 'Centro educativo', 'Enfermedad o condición', 'Lesiones o quebraduras']],
   ['Familia', ['Mamá', 'Teléfono mamá', 'Papá', 'Teléfono papá', 'Encargado(a)', 'Parentesco', 'Teléfono encargado(a)', 'Grupo de WhatsApp']],
   ['Quién matriculó', ['Correo', 'Llena la matrícula', 'Cédula de quien llena', 'Acepta el reglamento', 'Autoriza fotos']],
 ];
+const SOLO_FICHA = new Set(['Dirección exacta']); // se ven en la ficha de la atleta, pero no van en el Excel
 const DINERO = new Set(['Matrícula', 'Mensualidad', 'Descuento', 'Total pagado']);
 const FILTRO_VACIO = { sede: '', modalidad: '', grupo: '', estado: '', fotos: '', q: '' };
 const TABLET = matchMedia('(min-width: 761px) and (max-width: 1100px)');
@@ -695,7 +696,7 @@ function descargarExcel() {
   const lista = filtrar(estado.matriculas, mod, estado.filtro);
   if (!lista.length) return aviso('No hay matrículas para descargar con estos filtros.', 'error');
   const columnas = [];
-  for (const m of [...lista].reverse()) for (const k of Object.keys(m.datos ?? {})) if (!columnas.includes(k)) columnas.push(k);
+  for (const m of [...lista].reverse()) for (const k of Object.keys(m.datos ?? {})) if (!SOLO_FICHA.has(k) && !columnas.includes(k)) columnas.push(k);
   const fila = (m) => [fechaHora(m.creada_en), ESTADOS[m.estado].nombre, ...columnas.map((k) => m.datos?.[k] ?? ''), m.nota ?? ''];
   const encabezado = ['Fecha de matrícula', 'Estado', ...columnas, 'Nota de la academia'];
   const sedes = [...new Set(lista.map((m) => m.sede))];
