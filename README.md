@@ -1,4 +1,4 @@
-# Matrículas · Meraki (administración)
+# Admin - Meraki
 
 Página para que la academia vea, revise y descargue en Excel las matrículas que llegan desde la página de matrícula de las familias (repo **Matricula-Meraki**). Las dos páginas no están conectadas entre sí: las dos hablan con el mismo proyecto de Supabase, cada una con sus permisos.
 

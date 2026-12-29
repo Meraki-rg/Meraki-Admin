@@ -119,7 +119,7 @@ function tarjeta(contenido) {
 
 function pintarEntrar(mensaje = '') {
   tarjeta(`
-    <h1>Matrículas</h1>
+    <h1>Admin - Meraki</h1>
     <p class="ad-sub">Entre con su cuenta de la academia.</p>
     <form data-form="entrar" novalidate>
       <label>Correo<input type="email" name="correo" autocomplete="username" required></label>
