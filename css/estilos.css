@@ -477,6 +477,8 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; }
   transition: opacity .4s;
 }
 .ad-toast.error { background: #B71C1C; }
+.ad-inactiva { inset: auto auto max(20px, env(safe-area-inset-bottom)) 50%; width: max-content; margin: 0; border: 0; text-align: center; }
+.ad-inactiva[hidden] { display: none; }
 .ad-toast.fuera { opacity: 0; }
 
 /* ── tablet ── */

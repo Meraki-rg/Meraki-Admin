@@ -3,6 +3,7 @@
 Página para que la academia vea, revise y descargue en Excel las matrículas que llegan desde la página de matrícula de las familias (repo **Matricula-Meraki**). Las dos páginas no están conectadas entre sí: las dos hablan con el mismo proyecto de Supabase, cada una con sus permisos.
 
 - **Entrar:** con el correo y la contraseña de una cuenta de la academia. Solo funcionan las cuentas anotadas en la tabla `administradoras` de Supabase (ver `supabase/LEEME.md` en Matricula-Meraki).
+- **Cierre automático:** después de 30 minutos sin uso la sesión se cierra sola en ese equipo, con un aviso un minuto antes (`js/inactividad.js`, `MINUTOS`).
 - **Módulos** (`index.html`): **Inicio** con gráficos (el total repartido en por revisar / confirmadas / anuladas, matrículas por día, sedes y modalidad, cupos por grupo, cumpleaños de la semana); **Revisión** (las por revisar); **Filtrar** (las confirmadas, por sede, modalidad o grupo; desde el detalle se cambian de grupo); **Grupos ✓** (listas oficiales por grupo); **Anuladas**. Bitácora y Horarios llegan en las fases 2 y 3. El logo lleva al inicio y "Volver" a la pantalla anterior; en tablet el menú es un riel de íconos y en el cel se abre desde la barra.
 - **Promociones:** descuentos por temporada. Se crean, editan, apagan y vuelven a encender (no se borran). El estado sale de las fechas y la base de datos no deja que dos encendidas se crucen; la tabla está en las migraciones de Matricula-Meraki.
 - **Cupos:** el máximo de atletas de cada grupo (tabla `cupos`). La página de matrícula lo lee de ahí y la base no deja entrar una matrícula nueva en un grupo lleno.
@@ -27,6 +28,7 @@ Sin dependencias ni compilación: HTML, CSS y JavaScript con módulos ES. Para p
 │   ├── reiniciar.js     # el HTML de Reiniciar (borrar todas o por grupo)
 │   ├── graficos.js      # los gráficos del inicio
 │   ├── sesion.js        # entrar, salir, recuperar contraseña
+│   ├── inactividad.js   # cierra la sesión después de 30 minutos sin uso
 │   ├── supabase.js      # cliente chiquito (fetch)
 │   ├── xlsx.js          # arma el Excel sin librerías
 │   ├── oficial.js       # el Excel oficial (como la hoja de Google)

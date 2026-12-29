@@ -7,6 +7,8 @@ import { ErrorApi, comoJson, pedir } from './supabase.js';
  */
 
 const CLAVE = 'meraki-admin-sesion';
+const CLAVE_USO = 'meraki-admin-uso'; // cuándo se usó por última vez (ver inactividad.js)
+let uso = 0; // por si el navegador no deja guardar
 let sesion = leer();
 let renovando = null;
 
@@ -22,6 +24,24 @@ function guardar(s) {
 }
 
 export const usuario = () => sesion?.user ?? null;
+
+export function marcarUso() {
+  uso = Date.now();
+  try { localStorage.setItem(CLAVE_USO, String(uso)); } catch { /* queda en memoria */ }
+}
+export function ultimoUso() {
+  try { return Number(localStorage.getItem(CLAVE_USO)) || uso; } catch { return uso; }
+}
+
+/** Cuando otra pestaña entra o sale, esta toma lo mismo y llama a fn. */
+export function alCambiarSesion(fn) {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== CLAVE && e.key !== null) return;
+    const antes = sesion?.user?.id;
+    sesion = leer();
+    if (antes && sesion?.user?.id !== antes) fn();
+  });
+}
 
 const MENSAJES = {
   invalid_credentials: 'El correo o la contraseña no coinciden.',
@@ -41,13 +61,15 @@ export async function entrar(correo, clave) {
     guardar(await pedir('/auth/v1/token?grant_type=password', {
       metodo: 'POST', encabezados: comoJson, cuerpo: JSON.stringify({ email: correo.trim(), password: clave }),
     }));
+    marcarUso();
   } catch (e) { throw traducir(e); }
 }
 
-export async function salir() {
+/** alcance 'local': solo este equipo; 'global': todos donde entró. */
+export async function salir(alcance = 'global') {
   const t = sesion?.access_token;
   guardar(null);
-  if (t) await pedir('/auth/v1/logout', { metodo: 'POST', token: t }).catch(() => {});
+  if (t) await pedir(`/auth/v1/logout?scope=${alcance}`, { metodo: 'POST', token: t }).catch(() => {});
 }
 
 /** El token vigente (lo renueva si está por vencer). null si no hay sesión. */
@@ -56,7 +78,7 @@ export async function token() {
   if (sesion.expires_at - Date.now() / 1000 > 60) return sesion.access_token;
   renovando ??= pedir('/auth/v1/token?grant_type=refresh_token', {
     metodo: 'POST', encabezados: comoJson, cuerpo: JSON.stringify({ refresh_token: sesion.refresh_token }),
-  }).then(guardar, (e) => {
+  }).then((s) => { if (sesion) guardar(s); }, (e) => { // si mientras tanto se salió, no la revive
     if (e.estado >= 400 && e.estado < 500) guardar(null); // la sesión ya no sirve: hay que entrar otra vez
     throw e;
   }).finally(() => { renovando = null; });
@@ -86,6 +108,7 @@ export async function desdeEnlace() {
   const s = { access_token: p.get('access_token'), refresh_token: p.get('refresh_token'), expires_at: Number(p.get('expires_at')) || undefined, expires_in: Number(p.get('expires_in')) || 3600 };
   s.user = await pedir('/auth/v1/user', { token: s.access_token });
   guardar(s);
+  marcarUso();
   return { tipo: p.get('type') };
 }
 

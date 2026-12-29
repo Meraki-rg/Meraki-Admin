@@ -13,6 +13,7 @@ import { conCuales, cruces, errorPromo, estadoPromo, formularioPromo, mensajeSug
 import { ocupacion } from './propuesta.js';
 import { PALABRA, moduloReiniciar, paraBorrar, tituloGrupo, ventanaBorrar } from './reiniciar.js';
 import { cambiarClave, desdeEnlace, entrar, recuperar, salir, token, usuario } from './sesion.js';
+import { MINUTOS, vencida, vigilarInactividad } from './inactividad.js';
 import { ErrorApi, backendListo, comoJson, pedir } from './supabase.js';
 import { crearXlsx } from './xlsx.js';
 
@@ -562,7 +563,7 @@ async function cargar() {
       if (lote.length < 1000) break;
     }
     await cupos;
-    estado.matriculas = todas;
+    if (usuario()) estado.matriculas = todas; // si mientras tanto se cerró la sesión, no quedan en la página
     estado.ultimaCarga = Date.now();
   } catch (e) {
     if (usuario()) aviso(`No se pudieron cargar las matrículas: ${e.message}`, 'error');
@@ -909,16 +910,23 @@ function salirDeLista(id) {
   setTimeout(pintarRuta, 380);
 }
 
+/** Quita de la página los datos de las familias (al salir o al cerrarse la sesión). */
+function olvidarDatos() {
+  estado.matriculas = [];
+  estado.abierta = null;
+  estado.borrar = null;
+  estado.promos = { pestana: 'promos', lista: null, error: '', avisoEn: null };
+  estado.animado = false;
+  estado.filtro = { ...FILTRO_VACIO };
+}
+
 const acciones = {
   olvido: pintarOlvido,
   volverEntrar: () => pintarEntrar(),
   reintentar: arrancarPanel,
   async salir() {
     await salir();
-    estado.matriculas = [];
-    estado.promos = { pestana: 'promos', lista: null, error: '', avisoEn: null };
-    estado.animado = false;
-    estado.filtro = { ...FILTRO_VACIO };
+    olvidarDatos();
     pintarEntrar();
   },
   actualizar: cargar,
@@ -1226,6 +1234,14 @@ app.addEventListener('focusin', (e) => {
 });
 app.addEventListener('focusout', () => { tip.hidden = true; });
 
+// 30 minutos sin uso: se cierra sola (va antes que lo de abajo, para no pedir datos con la sesión vencida)
+const MENSAJE_INACTIVA = `Por seguridad, la sesión se cierra después de ${MINUTOS} minutos sin uso. Entre otra vez.`;
+vigilarInactividad((porTiempo) => {
+  olvidarDatos();
+  tip.hidden = true;
+  pintarEntrar(porTiempo ? MENSAJE_INACTIVA : '');
+});
+
 // al volver a la pestaña, trae lo nuevo (si pasó más de un minuto)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && app.querySelector('#contenido') && Date.now() - estado.ultimaCarga > 60000) {
@@ -1245,6 +1261,10 @@ async function iniciar() {
     return pintarEntrar('El enlace no sirve o ya venció. Pida uno nuevo.');
   }
   if (!usuario()) return pintarEntrar();
+  if (vencida()) {
+    salir('local');
+    return pintarEntrar(MENSAJE_INACTIVA);
+  }
   try {
     await token();
   } catch {
