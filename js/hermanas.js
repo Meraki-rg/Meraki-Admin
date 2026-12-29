@@ -59,7 +59,7 @@ export function cuadroHermanas(matriculas, m) {
 export const tarjetaBeca = (b) => (b ? `
   <section class="tarjeta hm-ajuste" aria-labelledby="t-beca">
     <div><h2 id="t-beca" class="in-titulo">${icono('hermanas')} Beca de hermanas</h2>
-    <p class="in-sub">Se aplica sola, todo el año, cuando una familia matricula a varias hermanas de una vez. Es sobre la primera mensualidad y ustedes la aprueban en cada matrícula.</p></div>
+    <p class="in-sub">Se aplica sola, todo el año, cuando una familia matricula a varias hermanas de una vez. Es sobre todas las mensualidades y ustedes la aprueban en cada matrícula. Aquí se rebaja sola en la primera, que es la que se paga al matricular; en las que siguen la aplican ustedes.</p></div>
     <form data-form="beca" novalidate>
       <label>Porcentaje<span class="pr-porc-campo"><input type="number" name="porcentaje" min="0" max="100" step="1" inputmode="numeric" value="${esc(b.porcentaje)}"><span aria-hidden="true">%</span></span></label>
       <label>¿A quién se le aplica?<select name="desde_la">
