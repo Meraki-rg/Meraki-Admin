@@ -5,6 +5,7 @@ Página para que la academia vea, revise y descargue en Excel las matrículas qu
 - **Entrar:** con el correo y la contraseña de una cuenta de la academia. Solo funcionan las cuentas anotadas en la tabla `administradoras` de Supabase (ver `supabase/LEEME.md` en Matricula-Meraki).
 - **Módulos** (`index.html`): **Inicio** con gráficos (el total repartido en por revisar / confirmadas / anuladas, matrículas por día, sedes y modalidad, cupos por grupo, cumpleaños de la semana); **Revisión** (las por revisar); **Filtrar** (las confirmadas, por sede, modalidad o grupo; desde el detalle se cambian de grupo); **Grupos ✓** (listas oficiales por grupo); **Anuladas**. Bitácora y Horarios llegan en las fases 2 y 3. El logo lleva al inicio y "Volver" a la pantalla anterior; en tablet el menú es un riel de íconos y en el cel se abre desde la barra.
 - **Promociones:** descuentos por temporada. Se crean, editan, apagan y vuelven a encender (no se borran). El estado sale de las fechas y la base de datos no deja que dos encendidas se crucen; la tabla está en las migraciones de Matricula-Meraki.
+- **Reiniciar:** borra para siempre todas las matrículas, o solo las de un grupo, con sus comprobantes. Pide escribir BORRAR y deja bajar antes un Excel de respaldo. Usa `borrar_matriculas()` (migraciones de Matricula-Meraki); no toca los Excel de Google.
 - **Excel oficial:** botón "Descargar Excel oficial", igual a la hoja «INSCRIPCION OFICIAL» del formulario de Google (mismas 20 columnas y formatos, más al final las nuevas del formulario 2027: nacionalidad, tipo de documento, dirección, tipo de sangre, mano predominante y centro educativo; una hoja por sede, sin anuladas). Ver `js/oficial.js`.
 - **Solo descargar** (`descargar.html`): la misma entrada (correo y contraseña, recuperar contraseña), pero después solo sale el botón del Excel oficial. Es lo acordado con la academia para empezar; el panel completo (`index.html`) sigue igual.
 - **Gráficos:** SVG y HTML hechos a mano (`js/graficos.js`), sin librerías. Colores revisados para daltonismo y contraste; cada color va con su nombre escrito.
@@ -21,6 +22,7 @@ Sin dependencias ni compilación: HTML, CSS y JavaScript con módulos ES. Para p
 │   ├── main.js          # entrar, menú y rutas, detalle (confirmar, anular, cambiar de grupo), Excel
 │   ├── modulos.js       # el HTML de Inicio, Revisión, Filtrar, Anuladas y Grupos ✓
 │   ├── promociones.js   # el HTML y las reglas de Promociones
+│   ├── reiniciar.js     # el HTML de Reiniciar (borrar todas o por grupo)
 │   ├── graficos.js      # los gráficos del inicio
 │   ├── sesion.js        # entrar, salir, recuperar contraseña
 │   ├── supabase.js      # cliente chiquito (fetch)

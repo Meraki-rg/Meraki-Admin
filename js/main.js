@@ -10,6 +10,7 @@ import {
 import { hojasOficiales } from './oficial.js';
 import { conCuales, cruces, errorPromo, estadoPromo, formularioPromo, mensajeSugerido, moduloPromociones, vistaPrevia } from './promociones.js';
 import { ocupacion } from './propuesta.js';
+import { PALABRA, moduloReiniciar, paraBorrar, tituloGrupo, ventanaBorrar } from './reiniciar.js';
 import { cambiarClave, desdeEnlace, entrar, recuperar, salir, token, usuario } from './sesion.js';
 import { ErrorApi, backendListo, comoJson, pedir } from './supabase.js';
 import { crearXlsx } from './xlsx.js';
@@ -22,6 +23,7 @@ import { crearXlsx } from './xlsx.js';
  *   #/grupos      las listas oficiales por grupo (Grupos ✓)
  *   #/anuladas    las anuladas
  *   #/promociones promociones por temporada, beca de hermanas y becas con código (crear, editar, apagar y encender)
+ *   #/reiniciar   borrar para siempre todas las matrículas o las de un grupo
  *   #/bitacora, #/horarios  llegan en las fases 2 y 3
  * descargar.html usa este mismo archivo en modo "solo descargar" (entrar y bajar el Excel oficial).
  */
@@ -56,6 +58,7 @@ const estado = {
   cargando: false,
   ultimaCarga: 0,
   abierta: null,
+  borrar: null, // Reiniciar: { grupo, lista } de lo que se está por borrar
 };
 
 // ── utilidades ─────────────────────────────────────────────────────────────────────────────
@@ -191,8 +194,9 @@ const MENU = [
   { mod: 'promociones', texto: 'Promociones', icono: 'promociones' },
   { mod: 'bitacora', texto: 'Bitácora', icono: 'bitacora', pronto: true },
   { mod: 'horarios', texto: 'Horarios', icono: 'horarios', pronto: true },
+  { mod: 'reiniciar', texto: 'Reiniciar', icono: 'basura' },
 ];
-const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', promociones: 'Promociones y becas', bitacora: 'Bitácora', horarios: 'Horarios' };
+const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', promociones: 'Promociones y becas', bitacora: 'Bitácora', horarios: 'Horarios', reiniciar: 'Reiniciar' };
 
 /** "#/filtrar/grupo?sede=naranjo" → { mod: 'filtrar', tab: 'grupo', params }. */
 function leerRuta() {
@@ -232,6 +236,7 @@ function pintarPanel() {
     <dialog class="ad-detalle" data-detalle aria-labelledby="ad-detalle-titulo"></dialog>
     <dialog class="ad-detalle pr-ventana" data-promo aria-labelledby="t-promo"></dialog>
     <dialog class="ad-mini ad-grupo-ventana" data-ventana-grupo aria-labelledby="t-grupo"></dialog>
+    <dialog class="ad-mini rn-ventana" data-borrar aria-labelledby="t-borrar"></dialog>
     <dialog class="ad-mini" data-rango aria-labelledby="t-rango">
       <form data-form="rango" novalidate>
         <h2 id="t-rango">Cumpleaños entre dos fechas</h2>
@@ -306,6 +311,8 @@ function pintarRuta({ conservarFoco = false } = {}) {
     html = moduloGrupos(estado.matriculas, params.get('sede'), estado.grupoSolo);
   } else if (mod === 'promociones') {
     html = moduloPromociones(estado.promos, estado.administradoras, estado.matriculas);
+  } else if (mod === 'reiniciar') {
+    html = moduloReiniciar(estado.matriculas, { cargando: estado.cargando });
   } else {
     html = moduloPronto(mod);
   }
@@ -358,6 +365,7 @@ window.addEventListener('hashchange', () => {
   if (!app.querySelector('#contenido')) return;
   app.querySelector('[data-ventana-grupo][open]')?.close();
   app.querySelector('[data-promo][open]')?.close();
+  app.querySelector('[data-borrar][open]')?.close();
   const antes = estado.ruta;
   estado.ruta = leerRuta();
   if (antes.mod !== estado.ruta.mod || antes.params.get('sede') !== estado.ruta.params.get('sede')) estado.grupoSolo = '';
@@ -543,6 +551,40 @@ async function cargar() {
   }
 }
 
+// ── reiniciar ──────────────────────────────────────────────────────────────────────────────
+/** Abre la ventana con la lista recién traída: se borra eso y nada más, aunque entre otra mientras tanto. */
+async function abrirBorrar(b) {
+  const { grupo } = b.dataset;
+  const antes = estado.ultimaCarga;
+  b.disabled = true;
+  await cargar();
+  if (estado.ultimaCarga === antes || estado.ruta.mod !== 'reiniciar') return; // sin la lista al día no se borra nada
+  const lista = paraBorrar(estado.matriculas, grupo);
+  if (!lista.length) return aviso('Ya no hay matrículas para borrar ahí.');
+  estado.borrar = { grupo, lista };
+  const dlg = app.querySelector('[data-borrar]');
+  dlg.innerHTML = ventanaBorrar(estado.matriculas, grupo);
+  dlg.showModal();
+  dlg.querySelector('[name=palabra]').focus();
+}
+
+/** Borra las matrículas y después sus comprobantes. Devuelve cuántas borró y cuántos comprobantes no se pudieron borrar. */
+async function borrarMatriculas({ grupo, lista }) {
+  const r = await api('/rest/v1/rpc/borrar_matriculas', {
+    metodo: 'POST', encabezados: comoJson, cuerpo: JSON.stringify({ p_ids: lista.map((m) => m.id), p_grupo: grupo || null }),
+  });
+  let faltan = r.comprobantes.length;
+  try {
+    for (let i = 0; i < r.comprobantes.length; i += 100) {
+      const hechos = await api('/storage/v1/object/comprobantes', {
+        metodo: 'DELETE', encabezados: comoJson, cuerpo: JSON.stringify({ prefixes: r.comprobantes.slice(i, i + 100) }),
+      });
+      faltan -= hechos?.length ?? 0;
+    }
+  } catch { /* las matrículas ya se borraron: se avisa cuántos comprobantes quedaron */ }
+  return { borradas: r.borradas, faltan };
+}
+
 // ── promociones ────────────────────────────────────────────────────────────────────────────
 async function cargarPromos() {
   const p = estado.promos;
@@ -695,6 +737,11 @@ function descargarExcel() {
   const mod = BASES[estado.ruta.mod] ? estado.ruta.mod : 'filtrar';
   const lista = filtrar(estado.matriculas, mod, estado.filtro);
   if (!lista.length) return aviso('No hay matrículas para descargar con estos filtros.', 'error');
+  bajarLista(lista, `Matrícula Meraki - ${BASES[mod].titulo}`);
+}
+
+/** Un Excel con todos los datos de esas matrículas, una hoja por sede. */
+function bajarLista(lista, nombre) {
   const columnas = [];
   for (const m of [...lista].reverse()) for (const k of Object.keys(m.datos ?? {})) if (!SOLO_FICHA.has(k) && !columnas.includes(k)) columnas.push(k);
   const fila = (m) => [fechaHora(m.creada_en), ESTADOS[m.estado].nombre, ...columnas.map((k) => m.datos?.[k] ?? ''), m.nota ?? ''];
@@ -704,7 +751,7 @@ function descargarExcel() {
     nombre: nombreSede(lista.find((m) => m.sede === s)),
     filas: [encabezado, ...lista.filter((m) => m.sede === s).reverse().map(fila)], // de la más vieja a la más nueva
   }));
-  bajar(hojas, `Matrícula Meraki - ${BASES[mod].titulo}`, lista.length);
+  bajar(hojas, nombre, lista.length);
 }
 
 /** Excel oficial: igual a la hoja «INSCRIPCION OFICIAL» de Google (ver oficial.js). */
@@ -751,6 +798,7 @@ app.addEventListener('submit', async (e) => {
     form.closest('dialog').close();
     return pintarRuta();
   }
+  if (form.dataset.form === 'borrar' && d.palabra.trim().toUpperCase() !== PALABRA) return errorDe(form, `Escriba ${PALABRA} para confirmar.`);
   ocupado(form, true);
   try {
     if (form.dataset.form === 'entrar') {
@@ -785,6 +833,12 @@ app.addEventListener('submit', async (e) => {
       form.closest('dialog').close();
       aviso(id ? `Cambios guardados en ${c.codigo}.` : `El código ${c.codigo} quedó listo para usarse.`);
       pintarRuta();
+    } else if (form.dataset.form === 'borrar') {
+      const { borradas, faltan } = await borrarMatriculas(estado.borrar);
+      form.closest('dialog').close();
+      aviso(`Listo: se borr${borradas === 1 ? 'ó 1 matrícula' : `aron ${borradas} matrículas`}.`);
+      if (faltan > 0) aviso(`Las matrículas se borraron, pero quedó sin borrar ${faltan === 1 ? '1 comprobante' : `${faltan} comprobantes`}.`, 'error');
+      await cargar();
     } else if (form.dataset.form === 'beca') {
       if (!/^\d{1,3}$/.test(d.porcentaje) || +d.porcentaje > 100) throw new Error('El porcentaje tiene que ser un número entero de 0 a 100.');
       const [b] = await api('/rest/v1/beca_hermanas?unica=is.true&select=porcentaje,desde_la', {
@@ -883,6 +937,13 @@ const acciones = {
     dlg.showModal();
   },
   cerrarRango: () => app.querySelector('[data-rango]')?.close(),
+  // ── reiniciar ──
+  abrirBorrar,
+  cerrarBorrar: () => app.querySelector('[data-borrar]')?.close(),
+  respaldo() {
+    const { grupo, lista } = estado.borrar;
+    bajarLista(lista, `Matrícula Meraki - Respaldo${grupo ? ` ${tituloGrupo(lista, grupo).replace(/[\\/:*?"<>|·]+/g, '-')}` : ''}`);
+  },
   // ── Grupos ✓ ──
   grupoSolo(b) {
     estado.grupoSolo = estado.grupoSolo === b.dataset.grupo ? '' : b.dataset.grupo;
@@ -1075,6 +1136,7 @@ app.addEventListener('keydown', (e) => {
 });
 app.addEventListener('close', (e) => {
   if (e.target.matches('[data-detalle]')) estado.abierta = null;
+  if (e.target.matches('[data-borrar]')) estado.borrar = null;
 }, true);
 
 let tBuscar = 0;

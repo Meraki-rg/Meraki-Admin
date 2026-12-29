@@ -1283,3 +1283,18 @@ button.ad-cupo.apagado:hover { filter: none; opacity: 1; }
 .hm-ajuste input { width: 100px; }
 .hm-ajuste .ad-error { flex: 1 1 100%; margin: 0; }
 .hm-ajuste .ad-error:empty { display: none; }
+
+/* ── Reiniciar: borrar todas las matrículas o las de un grupo ─────────────────────────────────── */
+.rn-todas { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; border-left: 5px solid #B71C1C; }
+.btn.rn-borrar { background: #B71C1C; color: var(--blanco); }
+.btn.rn-borrar:hover { background: #8E1414; box-shadow: none; }
+.rn-sedes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px 32px; margin-top: 16px; }
+.rn-sedes h3 { font-size: 17px; margin: 0 0 4px; }
+.rn-grupos { list-style: none; margin: 0; padding: 0; }
+.rn-grupos li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--gris-claro); }
+.rn-grupos li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.rn-grupos small { color: var(--mute); font-size: 13px; }
+.rn-grupos .btn { flex: none; }
+.rn-ventana { width: min(100% - 24px, 440px); }
+.rn-ventana p { margin: 0; }
+.rn-grupo { font-weight: 700; color: var(--morado); }
