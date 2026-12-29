@@ -2,6 +2,7 @@ import { SUPABASE } from './config.js';
 import { DIAS, GRUPOS } from './datos/grupos.js';
 import { codigoAlAzar, datosParaGuardar, errorCodigo, formularioCodigo, mensajeCodigo } from './codigos.js';
 import { crc, esc } from './formato.js';
+import { cuposCambiados, moduloCupos, ponerCupos } from './cupos.js';
 import { cuadroHermanas } from './hermanas.js';
 import { icono } from './iconos.js';
 import {
@@ -23,6 +24,7 @@ import { crearXlsx } from './xlsx.js';
  *   #/grupos      las listas oficiales por grupo (Grupos ✓)
  *   #/anuladas    las anuladas
  *   #/promociones promociones por temporada, beca de hermanas y becas con código (crear, editar, apagar y encender)
+ *   #/cupos       el máximo de atletas de cada grupo (lo usa la página de matrícula)
  *   #/reiniciar   borrar para siempre todas las matrículas o las de un grupo
  *   #/bitacora, #/horarios  llegan en las fases 2 y 3
  * descargar.html usa este mismo archivo en modo "solo descargar" (entrar y bajar el Excel oficial).
@@ -58,6 +60,7 @@ const estado = {
   cargando: false,
   ultimaCarga: 0,
   abierta: null,
+  cupos: { listos: false, error: '' }, // el máximo de cada grupo, de la base de datos
   borrar: null, // Reiniciar: { grupo, lista } de lo que se está por borrar
 };
 
@@ -190,13 +193,14 @@ const MENU = [
   { mod: 'revision', texto: 'Revisión', icono: 'revision', burbuja: true, sub: true },
   { mod: 'filtrar', texto: 'Filtrar', icono: 'filtro', sub: true },
   { mod: 'grupos', texto: 'Grupos ✓', icono: 'grupos' },
+  { mod: 'cupos', texto: 'Cupos', icono: 'cupos' },
   { mod: 'anuladas', texto: 'Anuladas', icono: 'anuladas', sub: true },
   { mod: 'promociones', texto: 'Promociones', icono: 'promociones' },
   { mod: 'bitacora', texto: 'Bitácora', icono: 'bitacora', pronto: true },
   { mod: 'horarios', texto: 'Horarios', icono: 'horarios', pronto: true },
   { mod: 'reiniciar', texto: 'Reiniciar', icono: 'basura' },
 ];
-const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', promociones: 'Promociones y becas', bitacora: 'Bitácora', horarios: 'Horarios', reiniciar: 'Reiniciar' };
+const TITULOS = { inicio: 'Inicio', revision: 'Revisión', filtrar: 'Filtrar', grupos: 'Grupos ✓', anuladas: 'Anuladas', promociones: 'Promociones y becas', bitacora: 'Bitácora', horarios: 'Horarios', reiniciar: 'Reiniciar', cupos: 'Cupos' };
 
 /** "#/filtrar/grupo?sede=naranjo" → { mod: 'filtrar', tab: 'grupo', params }. */
 function leerRuta() {
@@ -311,6 +315,8 @@ function pintarRuta({ conservarFoco = false } = {}) {
     html = moduloGrupos(estado.matriculas, params.get('sede'), estado.grupoSolo);
   } else if (mod === 'promociones') {
     html = moduloPromociones(estado.promos, estado.administradoras, estado.matriculas);
+  } else if (mod === 'cupos') {
+    html = moduloCupos(estado.matriculas, { ...estado.cupos, cargando: estado.cargando });
   } else if (mod === 'reiniciar') {
     html = moduloReiniciar(estado.matriculas, { cargando: estado.cargando });
   } else {
@@ -506,8 +512,22 @@ async function actualizarMatricula(id, cambios) {
   const [m] = await api(`/rest/v1/matriculas?id=eq.${id}&select=*`, {
     metodo: 'PATCH', encabezados: { ...comoJson, Prefer: 'return=representation' }, cuerpo: JSON.stringify(cambios),
   });
-  const i = estado.matriculas.findIndex((x) => x.id === id);
-  if (m && i >= 0) estado.matriculas[i] = m;
+  return ponerMatricula(m);
+}
+
+/** La cambia de grupo con mover_de_grupo(): la base solo deja cambiar lo que depende del grupo. */
+async function moverDeGrupo(id, { grupo, modalidad, datos }) {
+  const [m] = await api('/rest/v1/rpc/mover_de_grupo', {
+    metodo: 'POST', encabezados: comoJson, cuerpo: JSON.stringify({ p_id: id, p_grupo: grupo, p_modalidad: modalidad, p_datos: datos }),
+  });
+  if (!m) throw new Error('no se encontró la matrícula.');
+  return ponerMatricula(m);
+}
+
+/** Deja en la lista la versión que devolvió la base. */
+function ponerMatricula(m) {
+  const i = estado.matriculas.findIndex((x) => x.id === m?.id);
+  if (i >= 0) estado.matriculas[i] = m;
   return m;
 }
 
@@ -534,12 +554,14 @@ async function cargar() {
   estado.cargando = true;
   app.querySelector('[data-a=actualizar]')?.setAttribute('aria-busy', 'true');
   try {
+    const cupos = cargarCupos();
     const todas = [];
     for (let desde = 0; ; desde += 1000) {
       const lote = await api(`/rest/v1/matriculas?select=*&order=creada_en.desc&offset=${desde}&limit=1000`);
       todas.push(...lote);
       if (lote.length < 1000) break;
     }
+    await cupos;
     estado.matriculas = todas;
     estado.ultimaCarga = Date.now();
   } catch (e) {
@@ -547,7 +569,20 @@ async function cargar() {
   } finally {
     estado.cargando = false;
     app.querySelector('[data-a=actualizar]')?.removeAttribute('aria-busy');
-    pintarRuta();
+    if (!editandoCupos()) pintarRuta();
+  }
+}
+
+/** ¿Hay números sin guardar en Cupos? (para no pisarlos al traer lo nuevo) */
+const editandoCupos = () => [...app.querySelectorAll('[data-form=cupos] input')].some((i) => i.value !== i.defaultValue);
+
+/** Los máximos de cada grupo. Si no se pueden leer, el panel sigue con los que tenía y lo avisa en Cupos. */
+async function cargarCupos() {
+  try {
+    ponerCupos(await api('/rest/v1/cupos?select=grupo,maximo'));
+    estado.cupos = { listos: true, error: '' };
+  } catch (e) {
+    estado.cupos.error = e.message;
   }
 }
 
@@ -833,6 +868,15 @@ app.addEventListener('submit', async (e) => {
       form.closest('dialog').close();
       aviso(id ? `Cambios guardados en ${c.codigo}.` : `El código ${c.codigo} quedó listo para usarse.`);
       pintarRuta();
+    } else if (form.dataset.form === 'cupos') {
+      const cambios = cuposCambiados(d);
+      if (!cambios.length) throw new Error('No cambió ningún número.');
+      const guardados = await api('/rest/v1/cupos?on_conflict=grupo&select=grupo,maximo', {
+        metodo: 'POST', encabezados: { ...comoJson, Prefer: 'resolution=merge-duplicates,return=representation' }, cuerpo: JSON.stringify(cambios),
+      });
+      ponerCupos(guardados);
+      aviso(`Listo: ${guardados.length === 1 ? 'se cambió el cupo de 1 grupo' : `se cambiaron los cupos de ${guardados.length} grupos`}. La página de matrícula ya lo usa.`);
+      pintarRuta();
     } else if (form.dataset.form === 'borrar') {
       const { borradas, faltan } = await borrarMatriculas(estado.borrar);
       form.closest('dialog').close();
@@ -1035,7 +1079,7 @@ const acciones = {
     }
     b.disabled = true;
     try {
-      const nueva = await actualizarMatricula(m.id, cambios);
+      const nueva = await moverDeGrupo(m.id, cambios);
       aviso(`${nueva.atleta} ahora está en ${g.nombre} (${nombresDias(dias.split(','))}).`);
       pintarRuta();
       pintarDetalle(nueva);

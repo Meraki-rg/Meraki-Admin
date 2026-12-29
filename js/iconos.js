@@ -25,6 +25,7 @@ const P = {
   editar: '<path d="M4.5 19.5l1-4.5L16 4.5 19.5 8 9 18.5z"/><path d="M13.5 7 17 10.5"/>',
   encender: '<path d="M12 3.5v8"/><path d="M7 6.5a7.5 7.5 0 1 0 10 0"/>',
   mas: '<path d="M12 5v14M5 12h14"/>',
+  cupos: '<rect x="3.5" y="14" width="4" height="6.5" rx="1.2"/><rect x="10" y="9" width="4" height="11.5" rx="1.2"/><rect x="16.5" y="3.5" width="4" height="17" rx="1.2"/>',
   basura: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>',
   mover: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
 };

@@ -412,7 +412,7 @@ export function ventanaGrupo(matriculas, id) {
         <span><b>${esc(m.atleta)}</b><small>${edad(m) ?? '?'} años${m.datos?.['Días'] ? ` · ${esc(m.datos['Días'])}` : ''}</small></span>
         <span class="ad-estado ${m.estado}">${ESTADOS[m.estado].nombre}</span>
       </button></li>`).join('')}</ul>` : '<p class="ad-vacio">Todavía nadie se ha matriculado en este grupo.</p>'}
-    <div class="ad-botones vg-pie"><a class="btn ghost btn-chico" href="#/filtrar/grupo?sede=${esc(g.sede)}&grupo=${esc(g.id)}">${icono('filtro')} Ver en Filtrar</a></div>`;
+    <div class="ad-botones vg-pie"><a class="btn ghost btn-chico" href="#/filtrar/grupo?sede=${esc(g.sede)}&grupo=${esc(g.id)}">${icono('filtro')} Ver en Filtrar</a><a class="btn ghost btn-chico" href="#/cupos">${icono('cupos')} Cambiar el máximo</a></div>`;
 }
 
 const AVATARES = [['Joss', 'lima'], ['Val', 'turquesa'], ['Steph', 'lila']];
